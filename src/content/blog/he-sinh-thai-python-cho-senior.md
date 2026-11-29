@@ -1,216 +1,187 @@
 ---
 title: "Hệ sinh thái Python: những thứ senior cần biết ngoài syntax"
-description: Biết list comprehension và decorator chưa làm bạn thành senior Python. Bài viết đi qua những thứ quanh ngôn ngữ mà người có kinh nghiệm phải nắm - packaging, quản lý môi trường, typing, tooling, concurrency, GIL, runtime, deploy và observability - kèm lựa chọn thực tế cho dự án năm 2026.
+description: Những lỗi Python chỉ lộ ra khi lên production - connection pool cạn vì gunicorn worker, event loop bị chặn, asyncpg vỡ sau pgbouncer, worker phình RAM, Celery chạy task hai lần, container đếm sai CPU. Mỗi case gồm triệu chứng, nguyên nhân và cách sửa.
 pubDate: 2026-11-29
 tags: [python, backend]
 draft: true
 ---
 
-Phỏng vấn Python hay hỏi: `is` khác `==` thế nào, mutable default argument nguy hiểm ra sao, generator là gì. Trả lời được hết những câu đó vẫn chưa nói lên nhiều. Thứ phân biệt senior với người "biết Python" nằm ở **những gì quanh ngôn ngữ**: code được đóng gói ra sao, chạy trong môi trường nào, được kiểm tra bởi công cụ gì, chịu tải thế nào, và khi hỏng thì debug bằng gì.
+Viết Python cho đúng syntax thì không khó. Cái khó là những lỗi không nằm trong code bạn viết mà nằm ở cách code đó chạy: process model của app server, connection pool, event loop, broker, container. Những lỗi này không hiện ra lúc chạy ở local, chỉ lộ ra khi có tải thật.
 
-Bài này đi qua các mảng đó. Mỗi phần có: vấn đề thật là gì, lựa chọn hiện tại, và cái bẫy hay gặp.
+Dưới đây là các case gặp trên hệ thống thật. Mỗi case gồm triệu chứng, nguyên nhân và cách sửa.
 
-## 1. Packaging: `pyproject.toml` là trung tâm
+## 1. Postgres báo `too many connections` dù traffic không tăng
 
-Nếu dự án mới của bạn vẫn còn `setup.py` + `requirements.txt` viết tay + `setup.cfg`, bạn đang sống ở năm 2018.
+**Triệu chứng**: deploy thêm vài pod là Postgres bắt đầu từ chối kết nối với lỗi `FATAL: sorry, too many clients already`. Lượng request vẫn như cũ.
 
-Hiện tại mọi thứ hội tụ về **`pyproject.toml`**:
+**Nguyên nhân**: tính lại số connection có thể mở:
 
-- **PEP 517/518**: định nghĩa build backend (hatchling, setuptools, flit-core, pdm-backend, uv_build…). Tool build không còn bị trói với setuptools.
-- **PEP 621**: metadata dự án (`name`, `version`, `dependencies`) khai báo chuẩn trong `[project]`, tool nào cũng đọc được.
-- **PEP 735**: `[dependency-groups]` cho dev/test dependencies, thay cho các kiểu `requirements-dev.txt` hay extras bị lạm dụng.
-
-```toml
-[project]
-name = "order-service"
-version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = [
-  "fastapi>=0.115",
-  "sqlalchemy>=2.0",
-  "httpx>=0.27",
-]
-
-[dependency-groups]
-dev = ["pytest", "pytest-asyncio", "ruff", "mypy"]
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+```
+pods × gunicorn workers × (pool_size + max_overflow)
+  4  ×        8         × (   5      +     10     ) = 480
 ```
 
-Senior cần phân biệt rõ hai khái niệm hay bị lẫn:
+Mỗi gunicorn worker là một process riêng, và mỗi process có một SQLAlchemy engine với pool riêng. `max_connections` mặc định của Postgres là 100. Lỗi này không phải do traffic mà do scale ngang: cứ thêm pod là số connection tối đa nhân lên.
 
-- **Library**: khai báo dependency **bằng range** (`httpx>=0.27`). Không pin cứng, vì sẽ xung đột với project khác dùng library của bạn.
-- **Application**: phải có **lockfile** với version chính xác + hash. Build hôm nay và build 6 tháng sau phải ra cùng một thứ.
+**Sửa**:
 
-Nhầm hai cái này là nguồn gốc của rất nhiều sự cố "máy em chạy được".
+- Đặt pgbouncer ở giữa, app trỏ vào pgbouncer.
+- Giảm `pool_size` / `max_overflow` cho khớp với số worker thật, đừng để mặc định.
+- Coi tổng số connection là một con số phải tính khi cấu hình HPA, giống như CPU và RAM.
 
-Thêm vài khái niệm nên hiểu: **wheel** vs **sdist** (wheel là bản build sẵn, sdist phải build lúc cài), **platform tag** (`manylinux`, `musllinux`, `macosx_arm64`) — đây là lý do `pip install` trên Alpine đôi khi phải compile C cả chục phút, vì không có wheel `musllinux` cho package đó.
+## 2. asyncpg lỗi `prepared statement already exists` sau khi thêm pgbouncer
 
-## 2. Quản lý môi trường và dependency: uv đã thay đổi cuộc chơi
+**Triệu chứng**: sửa xong case 1 thì service async bắt đầu lỗi ngẫu nhiên:
 
-Lịch sử Python có quá nhiều tool: `virtualenv`, `venv`, `pip`, `pip-tools`, `pipenv`, `poetry`, `pyenv`, `pipx`, `conda`… Mỗi team một kiểu.
-
-Từ 2024, **uv** (của Astral, viết bằng Rust) gom gần hết những thứ đó vào một binary:
-
-```bash
-uv init order-service        # tạo project
-uv add fastapi sqlalchemy    # thêm dependency, cập nhật uv.lock
-uv add --dev pytest ruff     # dev group
-uv sync                      # cài đúng theo lockfile
-uv run pytest                # chạy trong venv của project
-uv python install 3.13       # cài Python, thay pyenv
-uvx ruff check .             # chạy tool một lần, thay pipx
+```
+asyncpg.exceptions.DuplicatePreparedStatementError:
+prepared statement "__asyncpg_stmt_a__" already exists
 ```
 
-Nó nhanh hơn pip/poetry cỡ 10–100 lần tùy trường hợp, và quan trọng hơn: **một tool, một lockfile, một cách làm**. Với dự án mới, tôi không thấy lý do gì để không dùng uv. Poetry vẫn ổn nếu team đang dùng và không đau, migrate chỉ vì hype thì không đáng.
+**Nguyên nhân**: pgbouncer ở chế độ `transaction` trả connection server về pool sau mỗi transaction. asyncpg mặc định cache prepared statement theo connection, nên lần sau nó gặp một connection server khác đã có statement cùng tên, hoặc không có statement nó tưởng đã có.
 
-Những điều cần biết dù dùng tool nào:
+**Sửa**: tắt statement cache phía client:
 
-- **Không bao giờ `pip install` vào Python hệ thống.** Debian/Ubuntu mới đã chặn bằng PEP 668 (`externally-managed-environment`), đừng lách bằng `--break-system-packages`.
-- **Lockfile phải commit** với application.
-- **Conda** vẫn có chỗ đứng trong data science vì nó quản lý cả dependency không phải Python (CUDA, MKL, GDAL). Backend web thì không cần.
-
-## 3. Tooling chất lượng code: ruff và type checker
-
-**Ruff** thay thế flake8, isort, pyupgrade, pydocstyle, phần lớn pylint, và cả black (`ruff format`). Một tool, chạy trong vài trăm mili-giây cho codebase lớn. Cấu hình nằm luôn trong `pyproject.toml`:
-
-```toml
-[tool.ruff]
-line-length = 100
-target-version = "py312"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "S"]
+```python
+engine = create_async_engine(
+    url,
+    connect_args={"statement_cache_size": 0, "prepared_statement_cache_size": 0},
+    poolclass=NullPool,  # pgbouncer đã pool rồi, không pool thêm lần nữa
+)
 ```
 
-Rule `B` (bugbear) và `ASYNC` bắt được những lỗi thật chứ không chỉ style: mutable default, `time.sleep` trong coroutine, `except:` trần…
+pgbouncer từ bản 1.21 có hỗ trợ prepared statement ở transaction mode (`max_prepared_statements`), nhưng vẫn phải kiểm tra version thực tế đang chạy trên hạ tầng.
 
-**pre-commit** để chạy những thứ này trước khi commit, và **CI phải chạy lại** vì pre-commit ở máy dev có thể bị skip.
+## 3. p99 latency của FastAPI tăng vọt khi một API bên ngoài chậm
 
-## 4. Typing: không phải để cho đẹp
+**Triệu chứng**: một API đối tác chậm từ 200ms lên 5s, và **toàn bộ** endpoint của service chậm theo, kể cả `/health`. Kubernetes thấy health check fail nên restart pod, làm tình hình tệ hơn.
 
-Type hint trong Python không ảnh hưởng runtime, nên nhiều người coi nhẹ. Ở codebase vài chục nghìn dòng, nhiều người cùng sửa, type checker là thứ giúp refactor mà không sợ.
+**Nguyên nhân**:
 
-Những gì senior nên dùng thành thạo:
+```python
+@app.post("/orders")
+async def create_order(...):
+    resp = requests.post(PARTNER_URL, json=payload)  # sync, chặn event loop
+```
 
-- Cú pháp hiện đại: `list[int]`, `str | None`, `type Alias = ...` (3.12), generic `def first[T](xs: list[T]) -> T` (PEP 695).
-- **`Protocol`** cho structural typing — Python-style của interface, không cần kế thừa.
-- **`TypedDict`**, **`Literal`**, **`@overload`**, **`ParamSpec`** cho decorator giữ đúng signature.
-- **`typing.NewType`** để `UserId` và `OrderId` không bị truyền nhầm cho nhau dù cùng là `int`.
+Trong `async def`, mọi lời gọi blocking đều chặn event loop. Một worker uvicorn chỉ có một event loop, nên khi một request đứng chờ 5s thì mọi request khác trên worker đó cũng đứng chờ theo.
 
-Type checker: **mypy** là chuẩn lâu đời, **pyright** nhanh và chặt hơn (đây là engine phía sau Pylance trong VS Code). Thế hệ mới viết bằng Rust như **ty** (Astral) và **pyrefly** (Meta) đang phát triển nhanh — đáng thử, nhưng kiểm tra độ ổn định trước khi đưa vào CI chính.
+Điều nhiều người không biết: FastAPI xử lý `def` và `async def` khác nhau. Endpoint `def` thường được đẩy vào threadpool (anyio, mặc định 40 thread), còn `async def` chạy thẳng trên event loop. Vì vậy cùng một đoạn code sync, đặt trong `def` thì chạy ổn, đặt trong `async def` thì gây sự cố cho cả worker.
 
-Một điểm hay bị hiểu sai: **type hint không validate dữ liệu lúc runtime**. Dữ liệu từ bên ngoài (request, message queue, file config) cần **Pydantic** hoặc **msgspec** / **attrs + cattrs**. Pydantic v2 core viết bằng Rust, nhanh hơn v1 nhiều — nếu còn ở v1 thì nên lên kế hoạch migrate.
+**Sửa**:
 
-## 5. Concurrency: GIL, threading, asyncio, multiprocessing
+- Dùng `httpx.AsyncClient` (tạo một lần, dùng chung, có `timeout` rõ ràng) cho mọi I/O trong `async def`.
+- Code sync không có bản async thì để endpoint là `def`, hoặc bọc bằng `await asyncio.to_thread(...)`.
+- Bật ruff rule `ASYNC` để chặn `requests`, `time.sleep`, `open()` trong coroutine ngay từ CI.
+- Health check không được phụ thuộc vào dependency bên ngoài.
 
-Đây là chỗ phân biệt rõ nhất người hiểu Python và người chỉ viết Python.
+## 4. `MissingGreenlet` khi chuyển SQLAlchemy sang async
 
-**GIL (Global Interpreter Lock)** trong CPython đảm bảo tại một thời điểm chỉ một thread chạy bytecode Python. Hệ quả:
+**Triệu chứng**: code chạy ổn ở bản sync, chuyển sang `AsyncSession` thì lỗi:
 
-| Loại việc | Thread | asyncio | Process |
-|---|---|---|---|
-| I/O-bound (HTTP, DB) | Ổn | Tốt nhất khi số kết nối lớn | Thừa |
-| CPU-bound thuần Python | Không nhanh hơn | Không nhanh hơn, còn chặn event loop | Đúng lựa chọn |
-| CPU-bound trong C ext (numpy…) | Thường ổn vì C ext nhả GIL | — | Ổn |
+```
+sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called;
+can't call await_only() here.
+```
 
-Những bẫy thực tế:
+**Nguyên nhân**: truy cập `order.items` khi relationship đó chưa được load. Ở bản sync, SQLAlchemy lazy load âm thầm bằng một query mới, và đó cũng chính là cách N+1 query lọt vào code mà không ai để ý. Ở bản async thì không thể tự phát I/O ngầm, nên nó báo lỗi luôn.
 
-- **Gọi code sync blocking trong `async def`**: dùng `requests` hay driver DB sync trong FastAPI endpoint `async` sẽ chặn cả event loop, mọi request khác đứng chờ. Dùng `httpx.AsyncClient`, driver async, hoặc đẩy sang `asyncio.to_thread`.
-- **Quên `await`**: coroutine không bao giờ chạy, không lỗi gì ngoài một warning dễ bị bỏ qua.
-- **Fire-and-forget bằng `asyncio.create_task` mà không giữ reference**: task có thể bị garbage collect giữa chừng. Dùng `asyncio.TaskGroup` (3.11+) để có structured concurrency và lỗi được propagate đúng.
-- **`multiprocessing` với `fork`**: fork process đang có thread hoặc connection pool là nguồn bug khó debug. Từ 3.14 mặc định trên Linux đã chuyển sang `forkserver`.
+**Sửa**: load relationship tường minh với `selectinload` / `joinedload`, và đặt `lazy="raise"` trên relationship để bản sync cũng báo lỗi thay vì âm thầm sinh N+1. Lỗi này thực ra có ích, vì nó chỉ ra đúng những chỗ đang có N+1.
 
-**Free-threaded Python (no-GIL, PEP 703)**: từ 3.13 có bản build thử nghiệm không GIL, từ 3.14 được hỗ trợ chính thức (PEP 779) nhưng vẫn là build riêng, không phải mặc định. Thực tế: nhiều C extension chưa tương thích hoàn toàn, single-thread chậm hơn một chút. Theo dõi, thử nghiệm được, nhưng đừng thiết kế hệ thống production dựa vào nó lúc này.
+## 5. Worker gunicorn phình RAM rồi bị OOMKilled
 
-## 6. Runtime và hiệu năng
+**Triệu chứng**: RAM mỗi pod tăng dần đều trong vài ngày, tới ngưỡng limit thì bị `OOMKilled`, restart xong lại tăng từ đầu.
 
-Biết những gì CPython đang làm giúp bạn ra quyết định đúng thay vì đoán:
+**Nguyên nhân**: không phải lúc nào cũng là memory leak. Hay gặp nhất là:
 
-- **3.11** nhanh hơn 3.10 đáng kể (Faster CPython project). Nâng version là cách tối ưu rẻ nhất — nếu còn ở 3.8/3.9 thì đã hết support, nâng là bắt buộc chứ không còn là tối ưu.
-- **JIT thử nghiệm** có từ 3.13, chưa đem lại khác biệt lớn cho workload web thông thường.
-- **Đo trước khi tối ưu**: `cProfile` cho tổng quan, **py-spy** để profile process đang chạy production mà không phải restart, **Scalene** / **memray** cho memory.
-- Khi Python thuần quá chậm cho một hot path: numpy/vectorize, **Cython**, hoặc viết extension bằng **Rust + PyO3/maturin** — đây là con đường mà ruff, uv, pydantic-core, polars đều đi.
-- Data: **Polars** thường nhanh hơn pandas đáng kể và ít tốn RAM hơn; **DuckDB** chạy SQL trực tiếp trên Parquet/CSV. Pandas vẫn có ecosystem lớn nhất, chọn theo bài toán.
+- **Fragmentation**: CPython giữ lại arena đã cấp phát, object được giải phóng nhưng RSS không giảm.
+- **Cache không giới hạn**: `@lru_cache` không đặt `maxsize`, hoặc một dict ở cấp module dùng làm cache.
+- **`preload_app = True` nhưng copy-on-write không như mong đợi**: fork xong, refcount của object trong mỗi worker thay đổi, làm page bị copy sang worker. Memory "shared" dần thành memory riêng của từng worker.
 
-Ghi nhớ: phần lớn service web Python chậm vì **N+1 query, thiếu index, gọi API tuần tự**, không phải vì Python chậm.
+**Sửa**:
 
-## 7. Web stack và ORM
+- Đo trước khi sửa: `memray` để xem cấp phát theo stack, `py-spy dump` để xem process đang làm gì mà không cần restart.
+- `max_requests = 1000` + `max_requests_jitter = 100` trong gunicorn để worker tự recycle. Đây là cách xử lý triệu chứng chứ không phải chữa gốc, nhưng giữ được hệ thống ổn định trong lúc tìm nguyên nhân.
+- Với `preload_app`, gọi `gc.freeze()` trước khi fork để GC không đụng vào object của process cha.
 
-Không cần biết hết, nhưng cần hiểu trade-off:
+## 6. Container 1 CPU nhưng spawn 65 worker
 
-- **Django**: battery-included, admin, ORM, migration, auth. Hợp với sản phẩm CRUD nặng, team cần đi nhanh.
-- **FastAPI**: async, dựa trên Pydantic + type hint, tự sinh OpenAPI. Hợp API service. Nhưng nó là framework nhỏ — cấu trúc project, DI, transaction boundary là việc của bạn.
-- **Flask**: nhỏ, linh hoạt, ít opinion.
-- **SQLAlchemy 2.0**: API mới khác 1.x khá nhiều (style `select()`, typed `Mapped[]`). Hiểu **session/unit of work**, **lazy loading gây N+1**, và `selectinload` / `joinedload`.
-- **Alembic** cho migration, và nhớ: autogenerate không phải lúc nào cũng đúng, luôn đọc migration trước khi chạy.
+**Triệu chứng**: pod có limit 1 CPU, chạy chậm bất thường, bị CPU throttling liên tục, RAM cũng cao hơn dự kiến.
 
-Về server: **ASGI** (uvicorn, granian, hypercorn) cho async, **WSGI** (gunicorn) cho sync. Hiểu worker model — gunicorn với N worker là N process, mỗi process một bản copy memory và connection pool riêng. Đây là chỗ hay làm cạn connection của Postgres.
+**Nguyên nhân**: config gunicorn kinh điển:
 
-## 8. Testing
+```python
+workers = multiprocessing.cpu_count() * 2 + 1
+```
 
-**pytest** là mặc định. Senior cần dùng thành thạo:
+`cpu_count()` trả về số core của **node** (ví dụ 32), không biết gì về cgroup quota của container. Kết quả là 65 process tranh nhau 1 CPU. `os.process_cpu_count()` (3.13) chỉ tính theo CPU affinity, vẫn không đọc CPU quota.
 
-- **Fixture** với scope (`function`, `module`, `session`) và hiểu khi nào share state giữa test là nguy hiểm.
-- **`parametrize`** thay cho copy-paste test.
-- **`pytest-asyncio`** hoặc **anyio** cho code async.
-- **Hypothesis** cho property-based testing — tìm được edge case mà bạn không nghĩ tới.
-- **testcontainers** để test với Postgres/Redis thật thay vì mock đến mức test không còn ý nghĩa.
-- **Coverage** là chỉ số tham khảo, không phải mục tiêu. 90% coverage mà không assert gì vẫn vô dụng.
+**Sửa**: cấu hình số worker bằng biến môi trường, set tường minh trong manifest khớp với `resources.limits.cpu`. Không để app tự đoán.
 
-Mock quá nhiều là dấu hiệu thiết kế có vấn đề: code đang dính chặt vào I/O.
+## 7. Pod không shutdown sạch, request bị cắt khi deploy
 
-## 9. Đóng gói để deploy
+**Triệu chứng**: mỗi lần rolling deploy có một nhóm request bị lỗi 502, và pod mất đúng 30 giây mới tắt.
 
-Docker image cho Python có vài điểm đặc thù:
-
-- **Base image**: `python:3.x-slim` (Debian) an toàn hơn Alpine cho Python vì có wheel `manylinux`. Alpine dùng musl, nhiều package phải compile hoặc chạy khác hành vi.
-- **Multi-stage build**: stage build cài dependency bằng uv, stage runtime chỉ copy venv. Image nhỏ, không chứa compiler.
-- **Cache layer**: copy `pyproject.toml` + `uv.lock` trước, cài dependency, rồi mới copy source. Sửa code không phải cài lại toàn bộ.
-- Đặt `PYTHONDONTWRITEBYTECODE=1`, `PYTHONUNBUFFERED=1` (để log ra stdout ngay, không bị buffer).
-- **Chạy bằng user không phải root.**
+**Nguyên nhân**:
 
 ```dockerfile
-FROM python:3.13-slim AS build
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-WORKDIR /app
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
-COPY src ./src
-RUN uv sync --frozen --no-dev
-
-FROM python:3.13-slim
-ENV PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
-WORKDIR /app
-COPY --from=build /app /app
-RUN useradd -r app
-USER app
-CMD ["uvicorn", "order_service.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD uvicorn app.main:app --host 0.0.0.0   # shell form
 ```
 
-(Production nên pin version cụ thể cho image uv thay vì `latest`.)
+Shell form chạy qua `/bin/sh -c`, nên PID 1 là shell chứ không phải uvicorn. `SIGTERM` của Kubernetes gửi tới shell, shell không chuyển tiếp cho uvicorn. Hết `terminationGracePeriodSeconds` thì pod bị `SIGKILL`, request đang dở bị cắt ngang.
 
-## 10. Observability và vận hành
+**Sửa**: dùng exec form `CMD ["uvicorn", ...]`, hoặc dùng `tini` làm init. Thêm `preStop` sleep vài giây để endpoint kịp bị gỡ khỏi Service trước khi app ngừng nhận request.
 
-Service chạy production cần trả lời được "chuyện gì đang xảy ra" mà không phải SSH vào máy:
+## 8. Celery chạy một task hai lần
 
-- **Logging có cấu trúc** (JSON) bằng `structlog` hoặc cấu hình `logging` chuẩn. Hiểu cây logger của module `logging` — rất nhiều người không biết vì sao log của library bị nhân đôi hoặc biến mất.
-- **`contextvars`** để gắn request_id vào log xuyên suốt, kể cả trong code async (thread-local không hoạt động đúng với asyncio).
-- **OpenTelemetry** cho trace/metric — có auto-instrumentation cho FastAPI, Django, SQLAlchemy, httpx.
-- **Sentry** cho error tracking.
-- **Graceful shutdown**: xử lý `SIGTERM` để worker hoàn thành request đang dở trước khi Kubernetes kill pod.
+**Triệu chứng**: email gửi hai lần, trừ tiền hai lần, chỉ với những task chạy lâu hoặc task có `countdown` / `eta` dài.
 
-## 11. Bảo mật supply chain
+**Nguyên nhân**: với Redis/SQS làm broker, message chưa được ack sau `visibility_timeout` (Redis mặc định 1 giờ) sẽ được giao lại cho worker khác. Task có `eta` 2 giờ, hoặc task chạy quá lâu với `acks_late=True`, sẽ bị chạy lại trong khi lần đầu vẫn đang chạy hoặc đang chờ.
 
-PyPI từng có nhiều vụ typosquatting và package bị chiếm quyền. Tối thiểu:
+Ngoài ra, `worker_prefetch_multiplier` mặc định là 4: một worker giữ sẵn 4 task, trong khi các worker khác ngồi không, còn task bị giữ thì nằm chờ sau một task chạy lâu.
 
-- Lockfile có **hash**, cài với chế độ frozen/require-hashes.
-- **pip-audit** hoặc Dependabot/Renovate để biết khi dependency có CVE.
-- Ruff rule `S` (bandit) bắt các lỗi kiểu `pickle.loads` dữ liệu không tin cậy, `subprocess(shell=True)`, `yaml.load` không có `SafeLoader`.
-- Nếu publish package: dùng **Trusted Publishing** (OIDC từ GitHub Actions) thay vì API token dài hạn.
+**Sửa**:
 
-## Kết
+- Task phải **idempotent**: dùng idempotency key, unique constraint trong DB, đừng chỉ tin vào broker.
+- Không dùng `eta` dài cho lịch hẹn, lưu lịch vào DB và để scheduler quét.
+- Task dài: `acks_late=True` + `worker_prefetch_multiplier=1`, và `visibility_timeout` lớn hơn thời gian chạy tối đa của task.
 
-Syntax Python học trong vài tuần. Những thứ ở trên mới là phần mất vài năm, và là phần quyết định code của bạn có sống được ở production hay không. Không cần thuộc hết từng tool — tool sẽ thay đổi, uv và ruff cũng mới chỉ phổ biến vài năm nay. Cái cần có là hiểu **mỗi tool giải quyết vấn đề gì**, để khi tool mới xuất hiện bạn biết nó thay thế cái gì và có đáng chuyển hay không.
+## 9. `request_id` biến mất khỏi log ở một số đoạn code
+
+**Triệu chứng**: log có `request_id` gắn qua `contextvars`, nhưng các dòng log trong đoạn xử lý nặng lại không có, nên không trace được.
+
+**Nguyên nhân**: đoạn đó chạy qua `loop.run_in_executor(executor, fn)`. Hàm này **không** copy context sang thread. Trong khi `asyncio.to_thread` thì có copy. Hai API trông gần như nhau nhưng hành vi khác nhau.
+
+Còn nếu dùng `threading.local` để lưu request_id trong app async thì sai ngay từ đầu, vì nhiều request chạy xen kẽ trên cùng một thread.
+
+**Sửa**: dùng `asyncio.to_thread`, hoặc `contextvars.copy_context().run(fn)` khi bắt buộc phải dùng executor riêng.
+
+## 10. Build lại image cũ, production vỡ dù không đổi dòng code nào
+
+**Triệu chứng**: rebuild một service ổn định suốt nửa năm để vá CVE ở base image, và service lỗi khi start.
+
+**Nguyên nhân**: `requirements.txt` chỉ pin dependency trực tiếp, còn dependency bắc cầu thì không. Các ví dụ hay gặp:
+
+- `urllib3` 2.x đòi OpenSSL 1.1.1+, nên vỡ trên image cũ build với OpenSSL 1.0.
+- `bcrypt` 4.1 đổi cấu trúc module, làm `passlib` in lỗi `module 'bcrypt' has no attribute '__about__'`.
+- `numpy` 2.0 làm vỡ các package có C extension build với numpy 1.x.
+
+**Sửa**: application phải có lockfile chứa **mọi** dependency kèm hash (`uv.lock`, `poetry.lock`, hoặc `pip-compile --generate-hashes`), và build với `uv sync --frozen`. Library thì ngược lại, chỉ khai báo range và không pin cứng. Lẫn hai cách này là nguồn gốc của rất nhiều sự cố.
+
+Dự án mới hiện nên dùng **uv** (thay pip, pip-tools, pyenv, pipx, virtualenv bằng một binary, cài nhanh hơn nhiều) và **ruff** (thay flake8, isort, black, pyupgrade). Lý do không chỉ là tốc độ: cả team dùng một tool và một lockfile, nên không còn tình trạng máy dev và CI resolve ra hai bộ version khác nhau.
+
+## 11. Migrate Pydantic v1 → v2: test xanh, production đỏ
+
+**Triệu chứng**: test pass hết, lên production thì webhook từ đối tác bị reject với lỗi `422`.
+
+**Nguyên nhân**: v2 bỏ nhiều kiểu coercion ngầm mà v1 làm. Ví dụ field `str` nhận `123` (int): v1 tự chuyển thành `"123"`, v2 báo lỗi. Test dùng fixture do mình viết nên luôn đúng kiểu, còn dữ liệu đối tác gửi thì không.
+
+**Sửa**: trước khi migrate, lấy một lượng payload thật (đã ẩn dữ liệu nhạy cảm) để làm test case. Field nào đối tác gửi lộn xộn thì khai báo tường minh bằng `BeforeValidator` hoặc `coerce_numbers_to_str`, thay vì trông vào hành vi mặc định.
+
+## 12. So sánh datetime báo lỗi, hoặc tệ hơn là không báo lỗi
+
+**Triệu chứng**: `TypeError: can't compare offset-naive and offset-aware datetimes` ở một số chỗ. Còn những chỗ không lỗi thì báo cáo theo ngày bị lệch 7 tiếng.
+
+**Nguyên nhân**: code dùng lẫn `datetime.utcnow()` (naive, đã deprecated từ 3.12) với `datetime.now(timezone.utc)` (aware), và driver DB trả về kiểu tùy theo cột là `timestamp` hay `timestamptz`.
+
+**Sửa**: quy ước toàn hệ thống: chỉ dùng datetime aware ở UTC, cột DB là `timestamptz`, chỉ chuyển sang `Asia/Ho_Chi_Minh` (qua `zoneinfo`) ở tầng hiển thị. Bật ruff rule `DTZ` để chặn `utcnow()` và `datetime.now()` không có tz.
