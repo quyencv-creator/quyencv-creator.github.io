@@ -597,3 +597,37 @@ body.wide .card:hover { border-color: var(--accent); transform: translateY(-2px)
   .svc-why { grid-template-columns: 1fr; }
 }
 @media (max-width: 30rem) { .svc-other { grid-template-columns: auto 1fr; } .svc-other .more { display: none; } .svc-grid { grid-template-columns: 1fr; } }
+
+/* ---------- Trang Chủ đề: biểu đồ thanh ngang ---------- */
+:root { --bar: #c2410c; --grid-line: color-mix(in srgb, var(--fg) 9%, transparent); }
+@media (prefers-color-scheme: dark) { :root { --bar: #ea580c; } }
+.tchart { margin: 2rem 0 0; padding: 1.5rem 1.75rem 1.75rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+.tchart-cap { font-size: .95rem; font-weight: 600; margin-bottom: 1.25rem; }
+.tchart-axis, .tchart-rows a { display: grid; grid-template-columns: 11rem 1fr; gap: 1rem; align-items: center; }
+.tchart-ticks { position: relative; height: 1.2rem; margin-right: 2.5rem; color: var(--muted); font-size: .75rem;
+  font-variant-numeric: tabular-nums; }
+.tchart-ticks span { position: absolute; transform: translateX(-50%); }
+.tchart-ticks span:first-child { transform: none; }
+.tchart-rows { list-style: none; margin: 0; padding: 0; }
+.tchart-rows a { padding: .3rem .5rem; margin: 0 -.5rem; border-radius: 8px; color: var(--fg); }
+.tchart-rows a:hover, .tchart-rows a:focus-visible { background: var(--code); text-decoration: none; }
+.tchart-name { font-size: .9rem; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tchart-rows a:hover .tchart-name { color: var(--accent); }
+.tchart-track { position: relative; height: 1.5rem; margin-right: 2.5rem;
+  /* vạch chia dọc, mảnh và chìm */
+  background: repeating-linear-gradient(90deg, var(--grid-line) 0 1px, transparent 1px var(--grid)); }
+.tchart-bar { position: absolute; left: 0; top: 50%; height: 14px; transform: translateY(-50%); min-width: 4px;
+  background: var(--bar); border-radius: 0 4px 4px 0; transition: filter .15s; }
+.tchart-rows a:hover .tchart-bar { filter: brightness(1.12); }
+.tchart-val { position: absolute; top: 50%; transform: translateY(-50%); padding-left: .45rem; font-size: .8rem;
+  color: var(--muted); font-variant-numeric: tabular-nums; }
+.tchart-tip { position: absolute; z-index: 2; left: 0; bottom: calc(100% + .35rem); padding: .4rem .65rem; border-radius: 8px;
+  background: var(--fg); color: var(--bg); font-size: .78rem; white-space: nowrap; pointer-events: none;
+  opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+.tchart-rows a:hover .tchart-tip, .tchart-rows a:focus-visible .tchart-tip { opacity: 1; transform: none; }
+@media (max-width: 40rem) {
+  .tchart { padding: 1.1rem 1rem 1.25rem; }
+  .tchart-axis, .tchart-rows a { grid-template-columns: 6.5rem 1fr; gap: .6rem; }
+  .tchart-name { font-size: .82rem; }
+}
+@media (prefers-reduced-motion: reduce) { .tchart-tip { transition: none; } }
