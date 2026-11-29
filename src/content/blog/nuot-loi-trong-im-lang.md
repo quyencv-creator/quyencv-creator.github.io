@@ -1,8 +1,8 @@
 ---
-title: "Nuốt lỗi trong im lặng: khi rescue trả về 0 và không ai biết"
-description: Một đoạn rescue trả về phí ship bằng 0 có thể làm mất tiền hàng tuần mà không ai phát hiện. Bài viết phân tích vì sao nuốt lỗi nguy hiểm hơn để lỗi nổ ra, và cách xử lý đúng trong Rails - bắt đúng lỗi, fallback có chủ đích, gắn cờ dữ liệu, báo lỗi và alert.
+title: "Nuốt lỗi trong im lặng: khi hệ thống lỗi mà không ai biết"
+description: Một đoạn rescue trả về phí ship bằng 0 có thể làm mất tiền hàng tuần mà không ai phát hiện. Bài viết phân tích vì sao nuốt lỗi nguy hiểm hơn để lỗi nổ ra, và cách xử lý đúng áp dụng cho mọi ngôn ngữ - bắt đúng lỗi, fallback có chủ đích, gắn cờ dữ liệu, báo lỗi và alert.
 pubDate: 2026-11-29
-tags: [ruby, rails, backend]
+tags: [backend, architecture]
 draft: true
 ---
 
@@ -16,6 +16,8 @@ rescue StandardError => e
   0 # phí ship bằng 0 khi có lỗi?
 end
 ```
+
+Ví dụ viết bằng Ruby, nhưng cùng một kiểu code xuất hiện ở mọi ngôn ngữ: `except Exception: return 0` trong Python, `if err != nil { return 0 }` trong Go, `catch (e) { return 0 }` trong JavaScript. Vấn đề và cách xử lý dưới đây áp dụng như nhau.
 
 Người viết nghĩ: API vận chuyển mà lỗi thì đừng để checkout chết, cứ cho đi tiếp. Nghe hợp lý. Nhưng thử xem chuyện gì xảy ra khi API đối tác đổi format response, hết hạn API key, hoặc bị timeout suốt một buổi tối flash sale:
 
@@ -89,7 +91,7 @@ end
 Khác biệt so với đoạn code ban đầu:
 
 - **Trả về cả nguồn gốc của giá trị** (`:live`, `:cached`, `:flat_rate`), không chỉ một con số. Code gọi hàm biết rõ đây là giá trị thật hay giá trị thay thế.
-- **Lỗi vẫn được báo** lên error tracking bằng `Rails.error.report` (Rails 7+), có context để biết order nào bị ảnh hưởng. `handled: true` để phân biệt với lỗi chưa bắt.
+- **Lỗi vẫn được báo** lên error tracking (ở đây dùng `Rails.error.report`; ngôn ngữ khác thì gọi SDK của Sentry hay tool tương đương), có context để biết order nào bị ảnh hưởng. `handled: true` để phân biệt với lỗi chưa bắt.
 - **Có metric** để vẽ biểu đồ và đặt alert.
 
 ### Cách 3: Cho đặt hàng, tính phí sau
@@ -144,9 +146,8 @@ Hai thứ này làm cho nhánh lỗi nhanh và có thể dự đoán, nên khôn
 
 Đoạn code ở đầu bài hiếm khi chỉ có một chỗ. Một vài cách tìm:
 
-- Grep `rescue => e`, `rescue StandardError`, `rescue Exception` (cái cuối còn bắt cả `Interrupt` và `SignalException`, gần như không bao giờ đúng).
-- Grep `rescue nil` và dạng inline `foo rescue nil`, phiên bản ngắn gọn và nguy hiểm nhất.
-- RuboCop có `Lint/SuppressedException` (rescue rỗng) và `Style/RescueStandardError`; bật chúng trong CI.
+- Grep những chỗ bắt lỗi quá rộng: `rescue StandardError`, `rescue nil` (Ruby), `except Exception`, `except: pass` (Python), `catch (e) {}` (JavaScript), `_ = err` hoặc `return 0, nil` sau khi gặp lỗi (Go).
+- Dùng linter để chặn từ CI: RuboCop có `Lint/SuppressedException`, Python có ruff rule `BLE001` (bắt `Exception` quá rộng) và `S110` (`try/except/pass`), Go có `errcheck` trong golangci-lint, JavaScript có ESLint `no-empty` cho catch rỗng.
 - Với mỗi chỗ tìm được, hỏi ba câu: lỗi này có được báo lên error tracking không, giá trị trả về có phân biệt được với dữ liệu thật không, và có ai được alert khi nó xảy ra nhiều không.
 
 Nếu cả ba câu trả lời đều là "không", đó là một sự cố đang chờ được phát hiện bởi kế toán.
