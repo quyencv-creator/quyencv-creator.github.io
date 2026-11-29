@@ -15,9 +15,12 @@ const { posts } = Astro.props;
 const label = tagLabel(tag);
 const description = TAG_DESCRIPTIONS[tag];
 const { from, to } = tagColors(tag);
+const latest = posts[0]?.data.pubDate;
+const latestLabel = latest ? new Date(latest).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : null;
 ---
 <Base title={label} description={description ?? `Các bài viết về ${label}.`}>
   <section class="topic-hero" style={`--from: ${from}; --to: ${to}`}>
+    <span class="topic-mark" aria-hidden="true">{label.charAt(0).toUpperCase()}</span>
     <nav class="crumbs" aria-label="Breadcrumb">
       <a href={url('/tags/')}>Chủ đề</a><span aria-hidden="true">/</span><span>{label}</span>
     </nav>
@@ -25,7 +28,11 @@ const { from, to } = tagColors(tag);
       <span class="topic-badge" aria-hidden="true">{label.charAt(0).toUpperCase()}</span>
       <div>
         <h1>{label}</h1>
-        <p class="topic-meta">{posts.length > 0 ? `${posts.length} bài viết` : 'Chưa có bài viết'} · <span class="topic-slug">#{tag}</span></p>
+        <p class="topic-meta">
+          <span>{posts.length > 0 ? `${posts.length} bài viết` : 'Chưa có bài viết'}</span>
+          {latestLabel && <span>Mới nhất {latestLabel}</span>}
+          <span class="topic-slug">#{tag}</span>
+        </p>
       </div>
     </div>
     {description && <p class="topic-desc">{description}</p>}
