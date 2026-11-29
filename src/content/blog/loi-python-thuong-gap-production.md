@@ -1,5 +1,5 @@
 ---
-title: "Hệ sinh thái Python: những thứ senior cần biết ngoài syntax"
+title: "12 vấn đề hay gặp khi chạy Python trên production"
 description: Những lỗi Python chỉ lộ ra khi lên production - connection pool cạn vì gunicorn worker, event loop bị chặn, asyncpg vỡ sau pgbouncer, worker phình RAM, Celery chạy task hai lần, container đếm sai CPU. Mỗi case gồm triệu chứng, nguyên nhân và cách sửa.
 pubDate: 2026-11-29
 tags: [python, backend]
