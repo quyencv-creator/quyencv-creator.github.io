@@ -631,3 +631,35 @@ body.wide .card:hover { border-color: var(--accent); transform: translateY(-2px)
   .tchart-name { font-size: .82rem; }
 }
 @media (prefers-reduced-motion: reduce) { .tchart-tip { transition: none; } }
+
+/* ---------- Footer và trang Sơ đồ trang ---------- */
+.site-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; }
+.site-footer nav { display: flex; gap: 1.1rem; }
+.site-footer nav a { color: var(--muted); }
+.site-footer nav a:hover { color: var(--accent); }
+.smap { display: grid; grid-template-columns: 20rem minmax(0, 1fr); gap: 3.5rem; align-items: start; margin-top: 1.5rem; }
+.smap h2 { font-size: .8rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 0 0 .8rem; }
+.smap ul, .smap ol { margin: 0; padding: 0; list-style: none; }
+.smap-side { display: grid; gap: 2rem; }
+.smap-side > section > ul { display: grid; gap: .45rem; }
+.smap-parts { margin: .4rem 0 .6rem !important; padding-left: .9rem !important; border-left: 2px solid var(--border); display: grid; gap: .3rem; }
+.smap-parts a { font-size: .86rem; color: var(--fg); }
+.smap-tags { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
+.smap-tags a { padding: .2rem .65rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--fg); font-size: .82rem; }
+.smap-tags a span { color: var(--muted); font-size: .75rem; margin-left: .2rem; }
+.smap-tags a:hover { text-decoration: none; border-color: var(--accent); }
+.smap-posts { padding: 1.5rem 1.75rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+.smap-month + .smap-month { margin-top: 1.6rem; }
+.smap-month h3 { font-family: var(--serif); font-weight: 500; font-size: 1.3rem; margin: 0 0 .6rem; }
+.smap-month h3 span { font-family: inherit; font-size: .8rem; color: var(--muted); margin-left: .4rem; }
+.smap-month li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .45rem 0;
+  border-bottom: 1px dashed var(--border); }
+.smap-month li:last-child { border-bottom: 0; }
+.smap-month li a { color: var(--fg); font-size: .93rem; }
+.smap-month li a:hover { color: var(--accent); }
+.smap-month time { flex: none; font-size: .78rem; }
+@media (max-width: 880px) {
+  .smap { grid-template-columns: 1fr; gap: 2.5rem; }
+  .smap-month li { flex-direction: column; gap: .1rem; }
+}
+.smap { margin-bottom: 3.5rem; } .smap-side { position: sticky; top: 5rem; } @media (max-width: 880px) { .smap-side { position: static; } }

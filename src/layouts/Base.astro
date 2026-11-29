@@ -114,6 +114,13 @@ const imageUrl = image && new URL(image.startsWith('/') ? url(image) : image, As
       });
     </script>
     <main><slot /></main>
-    <footer>© {new Date().getFullYear()} {SITE_TITLE}</footer>
+    <footer class="site-footer">
+      <span>© {new Date().getFullYear()} {SITE_TITLE}</span>
+      <nav aria-label="Liên kết cuối trang">
+        <a href={url('/sitemap/')}>Sơ đồ trang</a>
+        <a href={url('/rss.xml')}>RSS</a>
+        <a href={url('/contact/')}>Liên hệ</a>
+      </nav>
+    </footer>
   </body>
 </html>

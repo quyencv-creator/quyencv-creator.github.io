@@ -1,0 +1,88 @@
+---
+import Base from '../layouts/Base.astro';
+import { getPosts, formatDate, url } from '../utils';
+import { getAllSeries } from '../utils-series';
+import { services } from '../data/services';
+import { tagLabel } from '../consts';
+
+const posts = await getPosts();
+const series = await getAllSeries();
+
+const counts = new Map<string, number>();
+posts.flatMap((p) => p.data.tags).forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1));
+const tags = [...counts].sort((a, b) => b[1] - a[1] || tagLabel(a[0]).localeCompare(tagLabel(b[0]), 'vi'));
+
+// Bài viết nhóm theo tháng, mới nhất trước.
+const byMonth = new Map<string, typeof posts>();
+for (const p of posts) {
+  const d = p.data.pubDate;
+  const key = `Tháng ${d.getUTCMonth() + 1}/${d.getUTCFullYear()}`;
+  if (!byMonth.has(key)) byMonth.set(key, []);
+  byMonth.get(key)!.push(p);
+}
+
+const pages = [
+  { href: '/', label: 'Trang chủ' },
+  { href: '/posts/', label: 'Bài viết' },
+  { href: '/series/', label: 'Series' },
+  { href: '/tags/', label: 'Chủ đề' },
+  { href: '/services/', label: 'Dịch vụ' },
+  { href: '/about/', label: 'Giới thiệu' },
+  { href: '/contact/', label: 'Liên hệ' },
+  { href: '/search/', label: 'Tìm kiếm' },
+  { href: '/rss.xml', label: 'RSS' },
+];
+---
+<Base title="Sơ đồ trang" description={`Toàn bộ trang trên blog: ${posts.length} bài viết, ${series.length} series, ${tags.length} chủ đề và các trang dịch vụ.`}>
+  <header class="list-head">
+    <h1>Sơ đồ trang</h1>
+    <p class="lead">Toàn bộ nội dung trên blog: {posts.length} bài viết, {series.length} series, {tags.length} chủ đề.</p>
+  </header>
+
+  <div class="smap">
+    <aside class="smap-side">
+      <section>
+        <h2>Trang chính</h2>
+        <ul>{pages.map((p) => <li><a href={url(p.href)}>{p.label}</a></li>)}</ul>
+      </section>
+      <section>
+        <h2>Dịch vụ</h2>
+        <ul>{services.map((s) => <li><a href={url(`/services/${s.slug}/`)}>{s.title}</a></li>)}</ul>
+      </section>
+      <section>
+        <h2>Series</h2>
+        <ul>
+          {series.map((s) => (
+            <li>
+              <a href={url(`/series/${s.slug}/`)}>{s.title}</a>
+              <ol class="smap-parts">{s.posts.map((p) => <li><a href={url(`/blog/${p.id}/`)}>{p.data.title}</a></li>)}</ol>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h2>Chủ đề</h2>
+        <p class="smap-tags">
+          {tags.map(([t, n]) => <a href={url(`/tags/${t}/`)}>{tagLabel(t)} <span>{n}</span></a>)}
+        </p>
+      </section>
+    </aside>
+
+    <section class="smap-posts">
+      <h2>Bài viết theo thời gian</h2>
+      {[...byMonth].map(([month, ps]) => (
+        <div class="smap-month">
+          <h3>{month} <span>{ps.length} bài</span></h3>
+          <ul>
+            {ps.map((p) => (
+              <li>
+                <a href={url(`/blog/${p.id}/`)}>{p.data.title}</a>
+                <time datetime={p.data.pubDate.toISOString()}>{formatDate(p.data.pubDate)}</time>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  </div>
+</Base>
