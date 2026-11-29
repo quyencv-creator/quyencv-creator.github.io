@@ -1,0 +1,152 @@
+---
+title: "Nuốt lỗi trong im lặng: khi rescue trả về 0 và không ai biết"
+description: Một đoạn rescue trả về phí ship bằng 0 có thể làm mất tiền hàng tuần mà không ai phát hiện. Bài viết phân tích vì sao nuốt lỗi nguy hiểm hơn để lỗi nổ ra, và cách xử lý đúng trong Rails - bắt đúng lỗi, fallback có chủ đích, gắn cờ dữ liệu, báo lỗi và alert.
+pubDate: 2026-11-29
+tags: [ruby, rails, backend]
+draft: true
+---
+
+Đoạn code này trông vô hại, thậm chí có vẻ cẩn thận:
+
+```ruby
+def shipping_fee(order)
+  ShippingClient.quote(order)
+rescue StandardError => e
+  Rails.logger.error(e.message)
+  0 # phí ship bằng 0 khi có lỗi?
+end
+```
+
+Người viết nghĩ: API vận chuyển mà lỗi thì đừng để checkout chết, cứ cho đi tiếp. Nghe hợp lý. Nhưng thử xem chuyện gì xảy ra khi API đối tác đổi format response, hết hạn API key, hoặc bị timeout suốt một buổi tối flash sale:
+
+- Mọi đơn hàng đều được **miễn phí ship**.
+- User không thấy lỗi gì, còn thấy vui.
+- Error tracking không có gì, vì exception đã bị bắt.
+- Dashboard tỷ lệ lỗi vẫn xanh, vì request trả về 200.
+- Log có một dòng `execution expired` lẫn giữa hàng triệu dòng log khác.
+
+Người phát hiện ra thường là kế toán, khi đối soát cuối tháng thấy công ty trả cho đơn vị vận chuyển nhiều hơn số tiền ship thu từ khách. Lúc đó đã mất vài tuần doanh thu, và rất khó biết chính xác đơn nào bị ảnh hưởng.
+
+## Vì sao nuốt lỗi tệ hơn để lỗi nổ ra
+
+Lỗi nổ ra thì **ồn ào nhưng trung thực**: user thấy trang lỗi, Sentry báo, on-call được gọi dậy, sửa trong một giờ. Thiệt hại nhìn thấy được và có giới hạn.
+
+Lỗi bị nuốt thì **yên lặng và tích lũy**: hệ thống tiếp tục chạy với dữ liệu sai, và dữ liệu sai đó lan sang những chỗ khác: hóa đơn, báo cáo doanh thu, hoa hồng đối tác, dữ liệu train model. Càng phát hiện muộn, càng khó sửa.
+
+Đoạn code trên có bốn vấn đề riêng biệt:
+
+1. **`rescue StandardError` bắt quá rộng.** Nó bắt cả lỗi mạng (đáng bắt), lẫn `NoMethodError` do chính code của mình sai, `KeyError` do đối tác đổi format. Lỗi do bug của mình mà bị nuốt thì không bao giờ được sửa.
+2. **`0` là một giá trị hợp lệ.** Không ai phân biệt được "phí ship bằng 0 vì có khuyến mãi" với "phí ship bằng 0 vì API lỗi". Giá trị fallback trông y hệt dữ liệu thật.
+3. **Chỉ log `e.message`.** Không có backtrace, không có order_id, không có class của lỗi. Dòng log này gần như vô dụng khi debug.
+4. **Không ai được báo.** Log không phải là cơ chế cảnh báo. Không ai đọc log cho tới khi đã biết có chuyện.
+
+## Câu hỏi đầu tiên: có nên fallback không
+
+Trước khi viết `rescue`, hãy hỏi người làm sản phẩm (không phải tự quyết trong code): **khi không lấy được phí ship, business muốn gì?**
+
+Thường có ba câu trả lời, và mỗi câu dẫn tới một cách code khác nhau.
+
+### Cách 1: Không cho đặt hàng, báo user thử lại
+
+Đây là lựa chọn mặc định an toàn nhất khi giá trị liên quan tới tiền. Mất một đơn hàng còn hơn bán lỗ hàng nghìn đơn.
+
+```ruby
+class ShippingUnavailable < StandardError; end
+
+def shipping_fee(order)
+  ShippingClient.quote(order)
+rescue ShippingClient::TimeoutError, ShippingClient::ConnectionError => e
+  raise ShippingUnavailable, "Không lấy được phí ship cho order #{order.id}: #{e.class}"
+end
+```
+
+Controller bắt `ShippingUnavailable` và hiện thông báo "Không tính được phí vận chuyển, vui lòng thử lại sau". Mọi lỗi khác (bug, format sai) **không bắt**, để nó nổ ra và vào Sentry như bình thường.
+
+Điểm quan trọng: chỉ bắt **những lỗi mình biết cách xử lý**. Lỗi mạng là chuyện có thể xảy ra và có kịch bản xử lý. `NoMethodError` là bug, không có kịch bản nào ngoài việc sửa code.
+
+### Cách 2: Fallback về một giá trị an toàn, có chủ đích
+
+Nếu business chấp nhận cho đặt hàng, fallback phải là **giá trị an toàn cho công ty**, không phải 0. Ví dụ phí ship cố định theo vùng, hoặc mức phí cao nhất của bảng giá, hoặc quote gần nhất đã được cache cho tuyến đó.
+
+```ruby
+Quote = Data.define(:amount, :source)
+
+def shipping_fee(order)
+  amount = ShippingClient.quote(order)
+  Rails.cache.write(cache_key(order), amount, expires_in: 1.day)
+  Quote.new(amount:, source: :live)
+rescue ShippingClient::TimeoutError, ShippingClient::ConnectionError => e
+  Rails.error.report(e, handled: true, context: { order_id: order.id })
+  StatsD.increment("shipping.quote.fallback")
+
+  cached = Rails.cache.read(cache_key(order))
+  return Quote.new(amount: cached, source: :cached) if cached
+
+  Quote.new(amount: flat_rate_for(order.region), source: :flat_rate)
+end
+```
+
+Khác biệt so với đoạn code ban đầu:
+
+- **Trả về cả nguồn gốc của giá trị** (`:live`, `:cached`, `:flat_rate`), không chỉ một con số. Code gọi hàm biết rõ đây là giá trị thật hay giá trị thay thế.
+- **Lỗi vẫn được báo** lên error tracking bằng `Rails.error.report` (Rails 7+), có context để biết order nào bị ảnh hưởng. `handled: true` để phân biệt với lỗi chưa bắt.
+- **Có metric** để vẽ biểu đồ và đặt alert.
+
+### Cách 3: Cho đặt hàng, tính phí sau
+
+Một số business cho phép tạo đơn trước và cập nhật phí sau, kèm thông báo cho user. Khi đó đơn hàng phải được gắn trạng thái rõ ràng:
+
+```ruby
+order.update!(shipping_fee: nil, shipping_fee_status: :pending)
+RecalculateShippingFeeJob.set(wait: 5.minutes).perform_later(order.id)
+```
+
+`nil` kèm trạng thái `pending` trung thực hơn nhiều so với `0`. Mọi chỗ khác đọc dữ liệu (hóa đơn, báo cáo) buộc phải xử lý trường hợp "chưa có phí", thay vì vô tình coi nó là miễn phí.
+
+## Lưu dấu vết vào dữ liệu, không chỉ vào log
+
+Dù chọn cách 2 hay 3, hãy **lưu nguồn gốc của giá trị vào database** cùng với đơn hàng:
+
+```ruby
+order.update!(
+  shipping_fee: quote.amount,
+  shipping_fee_source: quote.source   # live / cached / flat_rate
+)
+```
+
+Khi có sự cố, câu hỏi đầu tiên luôn là "bao nhiêu đơn bị ảnh hưởng, là những đơn nào". Có cột này thì trả lời bằng một câu SQL:
+
+```sql
+SELECT count(*), sum(shipping_fee)
+FROM orders
+WHERE shipping_fee_source <> 'live'
+  AND created_at >= '2026-11-28';
+```
+
+Không có cột này thì phải đi lục log, nếu log còn giữ.
+
+## Alert theo tỷ lệ, không theo từng lỗi
+
+Fallback thỉnh thoảng xảy ra là bình thường: mạng chập chờn một giây, đối tác restart. Gọi on-call dậy vì một lần timeout là quá ồn, và người ta sẽ sớm tắt alert đó đi.
+
+Cái cần alert là **tỷ lệ**: ví dụ hơn 5% số lần tính phí ship trong 10 phút dùng fallback. Đó là dấu hiệu đối tác đang có sự cố thật, hoặc vừa có thay đổi làm vỡ integration, và cần người xử lý ngay chứ không phải đợi cuối tháng.
+
+## Timeout và circuit breaker
+
+Một lý do phổ biến khiến người ta viết `rescue` rộng là API đối tác chậm làm treo checkout. Nhưng cách sửa đúng là ở tầng gọi:
+
+- **Timeout ngắn và rõ ràng** (`open_timeout`, `read_timeout`), không dùng mặc định của thư viện HTTP vốn có thể tới 60 giây.
+- **Circuit breaker** (ví dụ gem `stoplight` hoặc `circuitbox`): khi đối tác lỗi liên tục, ngừng gọi một lúc và đi thẳng vào nhánh fallback, thay vì bắt mọi request chờ timeout.
+
+Hai thứ này làm cho nhánh lỗi nhanh và có thể dự đoán, nên không còn lý do gì để nuốt lỗi.
+
+## Tìm những chỗ đang nuốt lỗi trong codebase
+
+Đoạn code ở đầu bài hiếm khi chỉ có một chỗ. Một vài cách tìm:
+
+- Grep `rescue => e`, `rescue StandardError`, `rescue Exception` (cái cuối còn bắt cả `Interrupt` và `SignalException`, gần như không bao giờ đúng).
+- Grep `rescue nil` và dạng inline `foo rescue nil`, phiên bản ngắn gọn và nguy hiểm nhất.
+- RuboCop có `Lint/SuppressedException` (rescue rỗng) và `Style/RescueStandardError`; bật chúng trong CI.
+- Với mỗi chỗ tìm được, hỏi ba câu: lỗi này có được báo lên error tracking không, giá trị trả về có phân biệt được với dữ liệu thật không, và có ai được alert khi nó xảy ra nhiều không.
+
+Nếu cả ba câu trả lời đều là "không", đó là một sự cố đang chờ được phát hiện bởi kế toán.
