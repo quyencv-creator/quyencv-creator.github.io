@@ -3,7 +3,7 @@ title: "Service chạy trên Kubernetes thế nào: probe, resource limit, rolli
 description: Giải thích cho người chưa biết gì về Kubernetes - pod là gì, Kubernetes biết service còn sống bằng probe, giới hạn CPU và RAM bằng requests/limits, và cập nhật phiên bản mới không downtime bằng rolling update. Có ví dụ YAML và những lỗi hay gặp.
 pubDate: 2026-11-29
 tags: [devops, backend]
-draft: true
+draft: false
 ---
 
 Bạn viết xong một service, đóng vào Docker image. Câu hỏi tiếp theo: chạy nó ở đâu, chạy mấy bản, chết thì ai bật lại, ra phiên bản mới thì thay thế thế nào mà user không bị lỗi?
