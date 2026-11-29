@@ -62,9 +62,74 @@ rescue ShippingClient::TimeoutError, ShippingClient::ConnectionError => e
 end
 ```
 
-Controller bắt `ShippingUnavailable` và hiện thông báo "Không tính được phí vận chuyển, vui lòng thử lại sau". Mọi lỗi khác (bug, format sai) **không bắt**, để nó nổ ra và vào Sentry như bình thường.
+Controller bắt `ShippingUnavailable` và hiện thông báo cho user (chi tiết ở phần ngay dưới). Mọi lỗi khác (bug, format sai) **không bắt**, để nó nổ ra và vào Sentry như bình thường.
 
 Điểm quan trọng: chỉ bắt **những lỗi mình biết cách xử lý**. Lỗi mạng là chuyện có thể xảy ra và có kịch bản xử lý. `NoMethodError` là bug, không có kịch bản nào ngoài việc sửa code.
+
+#### Raise lỗi rồi thì user thấy gì?
+
+Phản đối hay gặp nhất với cách 1: "cứ raise thì user vào màn hình lỗi 500, trải nghiệm rất tệ". Đúng, nếu để lỗi rơi thẳng ra ngoài. Nhưng raise ở tầng nghiệp vụ không có nghĩa là để user thấy stack trace. Lỗi được **bắt ở một chỗ duy nhất, ở biên của hệ thống** (controller, middleware), và tại đó mới quyết định hiển thị gì.
+
+Nguyên tắc là tầng nghiệp vụ **chỉ báo chuyện gì đã xảy ra**, còn tầng giao diện **quyết định nói gì với user**. Hàm `shipping_fee` không cần biết nó đang được gọi từ trang web, API mobile hay background job.
+
+Trước hết, chia lỗi thành hai nhóm:
+
+- **Lỗi đã dự đoán** (`ShippingUnavailable`, hết hàng, hết hạn voucher): có kịch bản rõ ràng, user làm được gì đó, ví dụ thử lại, chọn đơn vị vận chuyển khác, sửa thông tin.
+- **Lỗi không dự đoán** (bug, `NoMethodError`, lỗi format): user không làm được gì, việc của mình là báo lỗi và hiển thị một trang lỗi tử tế.
+
+Trong Rails, `rescue_from` ở `ApplicationController` gom việc này về một chỗ:
+
+```ruby
+# Lỗi nghiệp vụ có thể hiển thị cho user
+class UserFacingError < StandardError
+  def user_message = "Đã có lỗi xảy ra, vui lòng thử lại."
+  def retryable? = false
+end
+
+class ShippingUnavailable < UserFacingError
+  def user_message = "Chưa tính được phí vận chuyển. Vui lòng thử lại sau ít phút."
+  def retryable? = true
+end
+
+class ApplicationController < ActionController::Base
+  rescue_from UserFacingError, with: :handle_user_facing_error
+
+  private
+
+  def handle_user_facing_error(error)
+    Rails.error.report(error, handled: true)
+
+    respond_to do |format|
+      format.html do
+        flash.now[:alert] = error.user_message
+        render_current_form status: :service_unavailable
+      end
+      format.json do
+        response.set_header("Retry-After", "30") if error.retryable?
+        render status: :service_unavailable, json: {
+          error: { code: error.class.name.demodulize.underscore,
+                   message: error.user_message,
+                   retryable: error.retryable?,
+                   request_id: request.request_id }
+        }
+      end
+    end
+  end
+end
+```
+
+Vài điểm quyết định trải nghiệm của user:
+
+- **Giữ lại những gì user đã nhập.** Trang checkout phải render lại form với địa chỉ, giỏ hàng, phương thức thanh toán còn nguyên, kèm thông báo ngay trên form. Đẩy user ra trang lỗi rồi bắt nhập lại từ đầu mới là thứ làm họ bỏ đi, chứ không phải bản thân lỗi.
+- **Nói điều user làm được**, không phải điều hệ thống bị: "Chưa tính được phí vận chuyển, vui lòng thử lại sau ít phút" thay vì "ShippingClient::TimeoutError".
+- **Status code đúng**: `503` kèm `Retry-After` cho lỗi tạm thời, để app mobile và frontend biết nên tự thử lại. Đừng trả `200` kèm `success: false`, vì monitoring sẽ coi đó là request thành công, quay lại đúng vấn đề nuốt lỗi.
+- **Format lỗi thống nhất cho API**: mọi lỗi đều có `code` (để frontend xử lý theo logic), `message` (để hiển thị), `retryable` và `request_id`. Frontend chỉ cần viết một chỗ xử lý lỗi chung: hiện toast, hiện nút "Thử lại" nếu `retryable`.
+
+Với lỗi không dự đoán, Rails đã tự render trang `500` trên production. Việc cần làm là thay trang mặc định bằng một trang tử tế (có link về trang chủ, có hotline hỗ trợ), hiển thị `request_id` để user gửi cho bộ phận hỗ trợ, và đảm bảo lỗi đó vào error tracking. Không bao giờ hiển thị stack trace hay message gốc của exception cho user: vừa vô nghĩa với họ, vừa có thể làm lộ thông tin nội bộ.
+
+`request_id` là cầu nối giữa user và developer: user báo "mã lỗi abc123", developer tìm đúng request đó trong log và trace, không cần hỏi lại "anh làm gì lúc đó".
+
+Ngôn ngữ khác có cơ chế tương đương: `exception_handler` trong FastAPI, error-handling middleware trong Express, middleware bọc handler trong Go (map error về HTTP response bằng `errors.As`). Tên khác nhau nhưng ý tưởng là một: **raise ở trong, bắt ở biên, và chỉ bắt ở một chỗ**.
 
 ### Cách 2: Fallback về một giá trị an toàn, có chủ đích
 
