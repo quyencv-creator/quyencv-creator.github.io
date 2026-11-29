@@ -3,7 +3,7 @@ title: "Hệ sinh thái Python cho AI: LLM, RAG và dữ liệu"
 description: Bản đồ hệ sinh thái Python khi làm sản phẩm AI - tầng dữ liệu, gọi LLM và structured output, RAG từ parse tài liệu tới rerank, agent và MCP, evaluation, observability, chạy model local - kèm lựa chọn thực tế và những chỗ hay sai.
 pubDate: 2026-11-29
 tags: [python, ai, backend]
-draft: true
+draft: false
 ---
 
 Python thắng trong mảng AI không phải vì ngôn ngữ nhanh hay đẹp. Nó thắng vì mọi thứ quanh model đều có sẵn: thư viện đọc dữ liệu, framework train, SDK của các nhà cung cấp LLM, vector database client, công cụ eval. Khi một paper hay một model mới ra, bản Python luôn có đầu tiên.

@@ -3,7 +3,7 @@ title: "12 vấn đề hay gặp khi chạy Python trên production"
 description: Những lỗi Python chỉ lộ ra khi lên production - connection pool cạn vì gunicorn worker, event loop bị chặn, asyncpg vỡ sau pgbouncer, worker phình RAM, Celery chạy task hai lần, container đếm sai CPU. Mỗi case gồm triệu chứng, nguyên nhân và cách sửa.
 pubDate: 2026-11-29
 tags: [python, backend]
-draft: true
+draft: false
 ---
 
 Viết Python cho đúng syntax thì không khó. Cái khó là những lỗi không nằm trong code bạn viết mà nằm ở cách code đó chạy: process model của app server, connection pool, event loop, broker, container. Những lỗi này không hiện ra lúc chạy ở local, chỉ lộ ra khi có tải thật.
