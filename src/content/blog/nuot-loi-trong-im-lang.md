@@ -3,7 +3,7 @@ title: "Nuốt lỗi trong im lặng: khi hệ thống lỗi mà không ai biế
 description: Một đoạn rescue trả về phí ship bằng 0 có thể làm mất tiền hàng tuần mà không ai phát hiện. Bài viết phân tích vì sao nuốt lỗi nguy hiểm hơn để lỗi nổ ra, và cách xử lý đúng áp dụng cho mọi ngôn ngữ - bắt đúng lỗi, fallback có chủ đích, gắn cờ dữ liệu, báo lỗi và alert.
 pubDate: 2026-11-29
 tags: [backend, architecture]
-draft: true
+draft: false
 ---
 
 Đoạn code này trông vô hại, thậm chí có vẻ cẩn thận:
