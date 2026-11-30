@@ -3,7 +3,7 @@ title: "LLM giúp gì cho web bán hàng: giải thích đơn giản"
 description: Giải thích dễ hiểu LLM đang được dùng thế nào trong ecommerce - biến mô tả sản phẩm lộn xộn thành dữ liệu có cấu trúc, tìm kiếm hiểu ý người mua, phân loại danh mục, tóm tắt đánh giá, hỗ trợ khách hàng - và cách làm thực tế để không tốn kém, không bịa dữ liệu.
 pubDate: 2026-11-30
 tags: [ai, backend]
-draft: true
+draft: false
 ---
 
 Tháng 10/2025, Etsy, sàn bán đồ handmade với hơn 100 triệu sản phẩm từ hơn 5 triệu người bán, viết về việc dùng LLM để "hiểu" kho hàng của họ ([bài gốc](https://www.etsy.com/codeascraft/understanding-etsyas-vast-inventory-with-llms)). Bài này giải thích lại câu chuyện đó bằng ngôn ngữ đơn giản, rồi mở rộng ra: một web bán hàng bình thường gặp vấn đề gì, và LLM giúp được ở đâu.
