@@ -171,6 +171,42 @@ if err := shutdownTracing(flushCtx); err != nil {
 }
 ```
 
+## `go func() { ... }()` và `defer wg.Done()`
+
+Cùng cách viết hàm không tên, nhưng thay `defer` bằng `go`. Đây là đoạn hay gặp ngay cạnh code shutdown ở trên:
+
+```go
+var workers sync.WaitGroup
+workers.Add(2)
+
+go func() {
+	defer workers.Done()
+	if err := publisher.Run(ctx); err != nil {
+		logger.Error("outbox publisher stopped", "err", err)
+	}
+}()
+
+go func() {
+	defer workers.Done()
+	orchestrator.RunWorkers(ctx)
+}()
+
+<-ctx.Done()    // chờ SIGTERM
+workers.Wait()  // chờ cả 2 worker dừng hẳn rồi mới thoát
+```
+
+- **`go func() {...}()`**: `defer` thì hoãn tới cuối hàm, còn `go` thì **chạy ngay trong một goroutine riêng**. `main` đi tiếp xuống dòng dưới mà không chờ goroutine đó.
+- **`sync.WaitGroup`** là một bộ đếm. `Add(2)` nghĩa là "có 2 việc chưa xong", `Done()` trừ đi 1, còn `Wait()` đứng chờ tới khi bộ đếm về 0.
+- **`Add` phải gọi trước `go`**, không đặt bên trong goroutine. Nếu đặt bên trong, `Wait()` có thể chạy trước khi goroutine kịp `Add`, thấy bộ đếm bằng 0 và cho `main` thoát luôn.
+- **`defer workers.Done()`** đảm bảo bộ đếm luôn được trừ, dù worker kết thúc bình thường, trả lỗi hay panic. Nếu gọi `Done()` ở dòng cuối thì chỉ cần một đường `return` sớm bỏ qua nó là `Wait()` treo mãi.
+
+Vì sao phải `Wait()`? Không có nó, `main` return ngay khi nhận SIGTERM và các worker bị giết giữa chừng. Ví dụ outbox publisher đã gửi message đi nhưng chưa kịp đánh dấu "đã gửi" trong DB, lần sau sẽ gửi trùng. `ctx` báo cho worker biết "dừng lại", còn `Wait()` cho chúng thời gian dừng cho sạch.
+
+Hai điều kiện để cơ chế này hoạt động:
+
+- **Worker phải tôn trọng `ctx`**, tức là truyền nó xuống mọi lời gọi DB và HTTP. Worker kẹt ở một query không có `ctx` thì `Wait()` cũng kẹt theo, cho tới khi Kubernetes `SIGKILL`.
+- **Worker chết vì lỗi thì đừng chỉ log.** Service vẫn chạy nhưng không còn gì đẩy outbox, message dồn lại mà không ai biết. Cần alert, hoặc hủy `ctx` chung để cả service tắt và được restart.
+
 ## Những bẫy hay gặp
 
 ### defer trong vòng lặp
