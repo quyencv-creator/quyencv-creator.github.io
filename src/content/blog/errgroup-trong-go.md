@@ -3,7 +3,7 @@ title: "errgroup trong Go: chạy song song, trả lỗi và dừng cả nhóm k
 description: errgroup là WaitGroup có thêm trả lỗi, hủy context khi có lỗi và giới hạn số goroutine. Bài viết giải thích cơ chế, ba cách dùng hay gặp - gọi song song trong một request, xử lý danh sách lớn với số worker giới hạn, chạy các thành phần của service - cùng những bẫy hay gặp.
 pubDate: 2026-11-30
 tags: [golang, backend]
-draft: true
+draft: false
 ---
 
 Trong bài [hàm trong hàm](/blog/ham-trong-ham-go/), đoạn `main()` khởi động gRPC, HTTP và outbox publisher bằng `sync.WaitGroup` có một vấn đề: gRPC server chết thì chỉ có một dòng log, process vẫn chạy, health check vẫn trả OK. `WaitGroup` chỉ biết đếm, không biết lỗi.
