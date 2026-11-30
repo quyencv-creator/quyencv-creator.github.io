@@ -3,7 +3,7 @@ title: "Hàm trong hàm và truyền hàm làm tham số trong Go: dùng khi nà
 description: Giải thích cách khai báo hàm ngay trong hàm và truyền hàm làm tham số trong Go, qua một đoạn main() khởi động nhiều worker thật. Các trường hợp hay dùng - gom code lặp, bọc logic trước/sau, transaction, middleware, functional options - và những chỗ không nên dùng.
 pubDate: 2026-11-30
 tags: [golang]
-draft: true
+draft: false
 ---
 
 Đoạn code này nằm trong `main()` của một payment service:
