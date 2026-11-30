@@ -142,20 +142,52 @@ Chatbot cũ chỉ trả lời theo kịch bản cứng. Chatbot dùng LLM hiểu
 
 Điểm quan trọng: bot **tra dữ liệu thật** qua API của hệ thống đơn hàng, không tự trả lời từ "trí nhớ". Những việc ảnh hưởng tới tiền như hoàn tiền hay hủy đơn vẫn cần quy tắc rõ ràng hoặc người duyệt.
 
-## Làm thế nào để áp dụng mà không thất bại
+## Các bước đưa LLM vào hệ thống bán hàng
 
-Ý tưởng thì đơn giản, nhưng có mấy điểm quyết định dự án thành công hay tốn tiền mà không được gì.
+Lấy bài toán phổ biến nhất làm ví dụ: tự điền thuộc tính sản phẩm. Các bài toán khác (tìm kiếm, tóm tắt đánh giá, kiểm duyệt) đi theo cùng một khung.
 
-**Chạy nền, không chạy lúc người mua đang chờ.** Việc trích xuất thuộc tính chạy một lần khi sản phẩm được đăng hoặc sửa, rồi lưu kết quả vào database. Trang web đọc từ database như bình thường. Người mua không phải chờ LLM, và mỗi sản phẩm chỉ tốn chi phí một lần.
+```
+Chọn bài toán & đo hiện trạng
+        ↓
+Định nghĩa đầu ra (thuộc tính, giá trị hợp lệ)
+        ↓
+Tạo bộ đáp án chuẩn
+        ↓
+Thử prompt, ngữ cảnh, chọn model, tính chi phí  ←──┐
+        ↓                                          │ chưa đạt
+Đánh giá trên bộ đáp án ───────────────────────────┘
+        ↓ đạt
+Xây pipeline chạy nền cho sản phẩm mới/sửa
+        ↓
+Chạy lại toàn bộ kho cũ theo lô
+        ↓
+Đưa ra cho một phần người dùng (A/B test)
+        ↓
+Vận hành: giám sát, đánh giá định kỳ, sửa theo phản hồi
+        ↓
+Mở rộng sang danh mục / bài toán tiếp theo
+```
 
-**Tính chi phí trước.** Chi phí xấp xỉ bằng số sản phẩm × số token mỗi lần gọi × giá mỗi token. Với hàng triệu sản phẩm, chênh lệch giữa model lớn và model nhỏ là rất lớn. Cách thường dùng là chạy model mạnh trên một mẫu nhỏ để làm "đáp án chuẩn", rồi dùng model nhỏ và rẻ hơn cho toàn bộ kho, và kiểm tra model nhỏ đạt được bao nhiêu phần so với model mạnh.
+**1. Chọn một bài toán và đo hiện trạng.** Bắt đầu với một vấn đề cụ thể, ở vài danh mục bán chạy, không phải "áp dụng AI cho toàn sàn". Ghi lại con số hiện tại để sau này so sánh: bao nhiêu phần trăm sản phẩm có đủ thuộc tính, bao nhiêu người dùng bộ lọc, bao nhiêu lượt tìm kiếm không ra kết quả, tỷ lệ trả hàng vì "không giống mô tả".
 
-**Bắt trả về đúng định dạng.** Định nghĩa trước danh sách thuộc tính và giá trị được phép (ví dụ màu chỉ được chọn trong 30 màu chuẩn). Không để LLM tự nghĩ ra giá trị mới như "be sữa kem nhạt", vì như vậy bộ lọc lại lộn xộn như cũ.
+**2. Định nghĩa đầu ra.** Với mỗi danh mục, liệt kê thuộc tính cần lấy và danh sách giá trị hợp lệ (ví dụ màu chỉ được chọn trong 30 màu chuẩn). Luôn có lựa chọn "không rõ", vì một thuộc tính bị đoán sai còn tệ hơn để trống. Bước này cần người làm sản phẩm và người quản lý danh mục tham gia, không chỉ kỹ sư.
 
-**Cho phép trả lời "không biết".** Mô tả không nhắc tới chất liệu thì kết quả phải là "không rõ", không phải một chất liệu được đoán. LLM có xu hướng điền cho đủ, và một thuộc tính bị bịa ra còn tệ hơn để trống: người mua lọc "cotton" và nhận về một cái áo polyester.
+**3. Tạo bộ đáp án chuẩn.** Vài trăm sản phẩm cho mỗi danh mục, có thuộc tính đúng. Đáp án có thể do người điền, hoặc do model mạnh nhất tạo ra rồi người kiểm tra lại như Etsy làm. Đây là thước đo cho mọi quyết định phía sau.
 
-**Đo chất lượng bằng một bộ đáp án chuẩn.** Lấy vài trăm sản phẩm, có đáp án đúng do người điền hoặc do model mạnh tạo rồi người duyệt lại như Etsy làm, sau đó so với kết quả của LLM. Chạy lại bài kiểm tra này mỗi khi đổi prompt, đổi model, và trước mỗi lần chạy lớn. Không đo thì không biết mình đang cải thiện hay đang làm tệ đi.
+**4. Thử nghiệm và chọn model.** Viết prompt, quyết định đưa những gì vào ngữ cảnh (tiêu đề, mô tả, ảnh, ví dụ mẫu, quy tắc danh mục), rồi chạy trên bộ đáp án. Thử cả model mạnh lẫn model rẻ. Tính chi phí cho toàn bộ kho trước khi chọn. Lặp lại tới khi đạt mức chất lượng đã thống nhất ở bước 1.
 
-**Đo kết quả kinh doanh, không chỉ đo độ chính xác.** Mục tiêu cuối cùng không phải là "trích xuất đúng 95%", mà là người mua tìm thấy hàng nhanh hơn, tỷ lệ mua cao hơn, ít trả hàng vì "không giống mô tả" hơn. Bật tính năng cho một phần người dùng trước (A/B test) để thấy khác biệt thật.
+**5. Xây pipeline chạy nền.** Mỗi khi sản phẩm được tạo hoặc sửa, đưa vào hàng đợi. Worker lấy ra, gọi LLM, kiểm tra kết quả đúng định dạng và đúng quy tắc, rồi lưu lại. Một vài nguyên tắc:
 
-**Không để LLM quyết định những thứ nhạy cảm.** Giá bán, hoàn tiền, khóa tài khoản người bán: LLM có thể đề xuất, nhưng quyết định phải qua quy tắc rõ ràng hoặc con người.
+- Lưu vào **bảng riêng**, không ghi đè dữ liệu người bán tự điền. Ghi kèm nguồn ("do LLM"), phiên bản prompt và model, để biết dữ liệu đến từ đâu và chạy lại được khi cần.
+- Lỗi lẻ (hết quota, timeout) thì thử lại sau, không làm dừng cả pipeline.
+- Người mua không bao giờ phải chờ LLM: trang web chỉ đọc kết quả đã lưu.
+
+**6. Chạy lại toàn bộ kho cũ.** Chia hàng triệu sản phẩm cũ thành từng lô, chạy dần, giới hạn tốc độ để không vượt quota hay làm nghẽn hệ thống. Ghi lại tiến độ để bị ngắt thì chạy tiếp từ chỗ dừng, không phải chạy lại từ đầu.
+
+**7. Đưa ra cho người dùng từng phần.** Dùng dữ liệu mới cho bộ lọc và tìm kiếm ở một phần người dùng trước (A/B test), so với nhóm còn lại bằng các con số đã đo ở bước 1. Với người bán, hiện thuộc tính được điền sẵn để họ xác nhận hoặc sửa, và phần họ sửa lại chính là dữ liệu quý để cải thiện.
+
+**8. Vận hành.** Theo dõi tỷ lệ lỗi và chi phí. Trước mỗi lần chạy lớn hoặc khi đổi model, chạy lại bộ đáp án chuẩn; điểm tụt thì dừng. Có kênh để người bán và người mua báo "thông tin sai", rồi dùng các báo cáo đó để sửa prompt và bổ sung bộ đáp án.
+
+**9. Mở rộng.** Khi danh mục đầu tiên đã chạy ổn và có kết quả kinh doanh rõ ràng, mới mở sang danh mục khác hoặc bài toán khác. Mỗi lần mở rộng lặp lại từ bước 2.
+
+Xuyên suốt các bước: LLM có thể **đề xuất**, nhưng những việc ảnh hưởng trực tiếp tới tiền và tài khoản (giá bán, hoàn tiền, khóa người bán) vẫn phải qua quy tắc rõ ràng hoặc con người quyết định.
