@@ -3,7 +3,7 @@ title: "defer trong Go: giải thích dễ hiểu từ một đoạn code khó �
 description: Giải thích defer trong Go từ cơ bản tới đoạn code hay gặp khi shutdown service - defer func(){...}() với context.WithTimeout và defer cancel. Kèm thứ tự chạy, thời điểm tính tham số, closure, và những bẫy như defer trong vòng lặp hay os.Exit.
 pubDate: 2026-11-30
 tags: [golang]
-draft: true
+draft: false
 ---
 
 Đoạn code này xuất hiện trong `main()` của rất nhiều service Go:
