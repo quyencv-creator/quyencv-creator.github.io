@@ -6,7 +6,7 @@ tags: [ai, backend]
 draft: true
 ---
 
-Các sàn lớn như Etsy đã viết về việc dùng LLM để "hiểu" kho hàng khổng lồ của họ ([bài gốc trên blog kỹ thuật của Etsy](https://www.etsy.com/codeascraft/understanding-etsyas-vast-inventory-with-llms)). Bài này không đi vào kỹ thuật của một công ty cụ thể. Mục tiêu là giải thích bằng ngôn ngữ đơn giản: một web bán hàng bình thường có vấn đề gì, và LLM giúp được ở đâu.
+Tháng 10/2025, Etsy, sàn bán đồ handmade với hơn 100 triệu sản phẩm từ hơn 5 triệu người bán, viết về việc dùng LLM để "hiểu" kho hàng của họ ([bài gốc](https://www.etsy.com/codeascraft/understanding-etsyas-vast-inventory-with-llms)). Bài này giải thích lại câu chuyện đó bằng ngôn ngữ đơn giản, rồi mở rộng ra: một web bán hàng bình thường gặp vấn đề gì, và LLM giúp được ở đâu.
 
 ## Vấn đề gốc: dữ liệu sản phẩm rất lộn xộn
 
@@ -53,6 +53,35 @@ Với dữ liệu này, mọi thứ phía sau đều tốt lên:
 - **Trang danh mục và SEO**: tự sinh được các trang như "Áo len cotton màu be".
 
 LLM còn đọc được cả **ảnh** sản phẩm. Người bán ghi "màu be" nhưng ảnh là màu xám, hệ thống có thể phát hiện sự mâu thuẫn đó.
+
+## Etsy đã làm như thế nào
+
+Vấn đề của Etsy là phiên bản cực đoan của ví dụ trên. Hàng trên Etsy do người bán tự làm hoặc tự thiết kế, nên **không có mã SKU chung** như hàng sản xuất hàng loạt, và cũng không có bảng tra sẵn "mã này là áo len cotton màu be". Thuộc tính thì vô cùng đa dạng: từ màu, chất liệu cho tới những thứ rất ngách như "kích thước lỗ hạt cườm" hay "chất phụ gia cho slime". Có những món nhìn như áo thun nhưng thực ra là một tác phẩm điêu khắc bằng sứ.
+
+Etsy có cho người bán điền thuộc tính, nhưng hầu hết các ô là **không bắt buộc**, để việc đăng bài không bị phiền. Kết quả là đa số chỉ viết tiêu đề, mô tả và đăng ảnh. Những thông tin như kích thước thường nằm lẫn trong mô tả, hoặc chỉ có trong ảnh.
+
+Vì sao không để công cụ tìm kiếm tự đọc mô tả và ảnh? Vì tìm kiếm phải trả kết quả trong vài phần nghìn giây. Đọc mô tả dài và phân tích ảnh cho mỗi lượt tìm là quá chậm. Vì vậy Etsy chọn cách **chuyển dữ liệu tự do thành dữ liệu có cấu trúc từ trước**, rồi tìm kiếm chỉ cần đọc phần đã được sắp xếp.
+
+Trước khi có LLM, họ đã thử các mô hình ML truyền thống. Những mô hình đó cần rất nhiều dữ liệu huấn luyện riêng, và làm kém với những thuộc tính hiếm, mà Etsy thì có vô số thuộc tính hiếm. LLM thay đổi bài toán vì nó đã có sẵn kiến thức chung, đọc được văn bản dài và ảnh, và chỉ cần vài ví dụ là làm theo được.
+
+**Cung cấp ngữ cảnh cho LLM.** Mỗi sản phẩm được gửi cho LLM kèm:
+
+- Tiêu đề, mô tả và ảnh do người bán đăng.
+- Vài ví dụ mẫu do chuyên gia của Etsy chọn tay.
+- Quy tắc của hệ thống danh mục: danh mục nào có những thuộc tính nào, giá trị nào hợp lệ.
+- Quy tắc trích xuất riêng cho từng danh mục.
+
+Kết quả LLM trả về được kiểm tra lại bằng code (Pydantic trong Python): sai kiểu hay vi phạm quy tắc nghiệp vụ thì bị loại. Phần hợp lệ được đưa vào database và hệ thống tìm kiếm. Các request được chia qua nhiều vùng hạ tầng của nhà cung cấp (thông qua LiteLLM) để chạy song song nhiều hơn và không phụ thuộc vào một vùng duy nhất.
+
+**Kiểm tra chất lượng.** Đây là phần thú vị nhất của bài Etsy:
+
+- Lúc đầu họ thuê người gán nhãn thủ công một mẫu lớn, rồi so kết quả của LLM với nhãn của người.
+- Nhưng **người cũng sai**. Trong một ví dụ, người gán nhãn ghi chiếc đèn rộng ½ inch, còn LLM đọc đúng là 5,5 inch. Gán nhãn thủ công cũng chậm và tốn kém khi phải làm cho hàng nghìn danh mục.
+- Nên họ chuyển sang dùng **một LLM mạnh nhất để tạo "đáp án chuẩn"**, có chuyên gia của Etsy xem lại và chỉnh prompt cho tới khi đáp án đủ tốt. Sau đó dùng bộ đáp án này để đánh giá một model rẻ hơn, nhanh hơn, là model sẽ chạy trên toàn bộ kho hàng.
+
+**Giám sát khi chạy thật.** Với hàng trăm triệu lần gọi, lỗi là chuyện chắc chắn xảy ra: hết quota, lỗi mạng, bộ lọc an toàn chặn nhầm. Pipeline không dừng lại vì một lỗi lẻ; lỗi được ghi lại và đếm, vượt ngưỡng thì báo cho đội. Quan trọng hơn, **trước mỗi lần chạy lớn**, pipeline chạy thử trên một mẫu có đáp án. Nếu điểm chất lượng tụt so với bình thường, ví dụ vì nhà cung cấp âm thầm thay đổi model, thì pipeline dừng ngay, không ghi dữ liệu kém chất lượng vào hệ thống.
+
+**Kết quả.** Ở các danh mục được áp dụng, tỷ lệ sản phẩm có đủ thuộc tính tăng từ **31% lên 91%**. Khi đưa thuộc tính do LLM trích xuất vào bộ lọc tìm kiếm, người mua dùng bộ lọc nhiều hơn và tỷ lệ mua sau khi bấm vào sản phẩm tăng (Etsy không công bố con số cụ thể cho hai chỉ số này). Thuộc tính màu sắc còn được dùng để hiện các ô màu nhỏ ngay trên trang kết quả tìm kiếm, để người mua thấy ngay mà không cần bấm vào từng sản phẩm.
 
 ## 2. Tìm kiếm hiểu ý người mua
 
@@ -125,7 +154,7 @@ Chatbot cũ chỉ trả lời theo kịch bản cứng. Chatbot dùng LLM hiểu
 
 **Cho phép trả lời "không biết".** Mô tả không nhắc tới chất liệu thì kết quả phải là "không rõ", không phải một chất liệu được đoán. LLM có xu hướng điền cho đủ, và một thuộc tính bị bịa ra còn tệ hơn để trống: người mua lọc "cotton" và nhận về một cái áo polyester.
 
-**Đo chất lượng bằng mẫu có người kiểm tra.** Lấy vài trăm sản phẩm, nhờ người điền thuộc tính đúng, rồi so với kết quả của LLM. Chạy lại bài kiểm tra này mỗi khi đổi prompt hoặc đổi model. Không đo thì không biết mình đang cải thiện hay đang làm tệ đi.
+**Đo chất lượng bằng một bộ đáp án chuẩn.** Lấy vài trăm sản phẩm, có đáp án đúng do người điền hoặc do model mạnh tạo rồi người duyệt lại như Etsy làm, sau đó so với kết quả của LLM. Chạy lại bài kiểm tra này mỗi khi đổi prompt, đổi model, và trước mỗi lần chạy lớn. Không đo thì không biết mình đang cải thiện hay đang làm tệ đi.
 
 **Đo kết quả kinh doanh, không chỉ đo độ chính xác.** Mục tiêu cuối cùng không phải là "trích xuất đúng 95%", mà là người mua tìm thấy hàng nhanh hơn, tỷ lệ mua cao hơn, ít trả hàng vì "không giống mô tả" hơn. Bật tính năng cho một phần người dùng trước (A/B test) để thấy khác biệt thật.
 
