@@ -3,7 +3,7 @@ title: "MCP server bằng Go: cho LLM tra đơn hàng và log của hệ thống
 description: Kiến trúc một MCP server viết bằng Go để LLM tra cứu đơn hàng và log nội bộ - MCP giải quyết vấn đề gì, các thành phần, luồng xử lý một câu hỏi, chọn transport, thiết kế tool cho LLM dùng đúng, phân quyền, chống prompt injection và vận hành trên production.
 pubDate: 2026-12-01
 tags: [golang, ai, backend]
-draft: true
+draft: false
 ---
 
 Đội vận hành nhận câu hỏi: "Đơn DH-1234 của khách sao ba ngày chưa giao?". Để trả lời, một người phải mở trang admin xem đơn, sang hệ thống vận chuyển xem hành trình, rồi vào Kibana hay Grafana tìm log theo mã đơn xem có lỗi gì. Ba công cụ, ba lần đăng nhập, mười phút.
