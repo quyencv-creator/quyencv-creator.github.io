@@ -108,6 +108,96 @@ mcp.AddTool(server, &mcp.Tool{
 
 SDK tự sinh schema từ struct, tự kiểm tra đầu vào, và hàm `getOrder` chỉ còn là code Go bình thường: nhận `GetOrderInput`, gọi order service, trả kết quả.
 
+## Hình dung các lớp bằng interface
+
+Không cần code đầy đủ, vài interface và hàm giả lập là đủ thấy MCP server được ghép từ những mảnh nào, và mỗi mảnh chịu trách nhiệm gì.
+
+**Lớp dưới cùng: hệ thống nội bộ đã có.** MCP server chỉ phụ thuộc vào interface, không quan tâm phía sau là REST, gRPC hay database:
+
+```go
+// Order service nội bộ - đã có sẵn, MCP server chỉ gọi vào
+type OrderService interface {
+	GetOrder(ctx context.Context, user User, orderID string) (Order, error)
+}
+
+// Log store - Loki, Elasticsearch... ẩn sau interface
+type LogStore interface {
+	Search(ctx context.Context, q LogQuery) ([]LogLine, error)
+}
+
+type LogQuery struct {
+	TraceID string
+	Level   string        // "error" | "warn"
+	Since   time.Duration // tối đa 24h
+	Limit   int           // tối đa 50
+}
+```
+
+`GetOrder` nhận cả `user`: quyền được kiểm tra **ở order service**, theo đúng người đang hỏi, chứ không phải MCP server tự quyết.
+
+**Lớp giữa: tool, phiên dịch giữa LLM và API.** Mỗi tool nhận đầu vào hẹp, gọi xuống interface, rồi trả về một bản **rút gọn** dành cho LLM:
+
+```go
+// Thứ LLM nhận được: vài trường cần thiết, không phải 200 trường của Order
+type OrderSummary struct {
+	OrderID string `json:"order_id"`
+	Status  string `json:"status"`
+	Carrier string `json:"carrier"`
+	ETA     string `json:"eta"`
+	TraceID string `json:"trace_id"` // để LLM dùng tiếp cho search_logs
+	Phone   string `json:"phone"`    // đã che: 09******89
+}
+
+func (t *Tools) GetOrder(ctx context.Context, orderID string) (OrderSummary, error) {
+	user := UserFrom(ctx)                       // ai đang hỏi
+	order, err := t.orders.GetOrder(ctx, user, orderID)
+	if errors.Is(err, ErrNotFound) {
+		return OrderSummary{}, errors.New(       // lỗi có hướng dẫn cho LLM
+			"không tìm thấy đơn; mã đơn có dạng DH-xxxx, hãy hỏi lại người dùng")
+	}
+	if err != nil {
+		return OrderSummary{}, err
+	}
+	return summarize(order), nil                 // rút gọn + che dữ liệu cá nhân
+}
+
+func (t *Tools) SearchLogs(ctx context.Context, q LogQuery) ([]LogLine, error) {
+	q = clamp(q) // ép giới hạn: tối đa 24h, tối đa 50 dòng, chỉ error/warn
+	return t.logs.Search(ctx, q)
+}
+```
+
+**Lớp ngoài cùng: những việc chung cho mọi tool.** Xác thực, audit, timeout không viết lặp lại trong từng tool mà bọc bên ngoài, giống middleware HTTP:
+
+```go
+// Bọc mọi tool: timeout, audit log, metric
+func withGuard[In, Out any](name string, fn func(context.Context, In) (Out, error)) func(context.Context, In) (Out, error) {
+	return func(ctx context.Context, in In) (Out, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+
+		start := time.Now()
+		out, err := fn(ctx, in)
+		audit.Record(UserFrom(ctx), name, in, err, time.Since(start)) // ai, tool gì, tham số gì
+		return out, err
+	}
+}
+```
+
+Ghép lại, mỗi lời gọi tool đi qua đúng thứ tự:
+
+```
+LLM gọi tool
+  → xác thực (lấy User từ token)          lớp ngoài
+  → timeout, audit, rate limit             lớp ngoài
+  → kiểm tra và ép giới hạn đầu vào        lớp giữa
+  → gọi OrderService / LogStore với User   lớp dưới
+  → rút gọn, che dữ liệu cá nhân           lớp giữa
+  → trả về cho LLM
+```
+
+Vì mọi thứ đi qua interface, việc test cũng đơn giản: thay `OrderService` thật bằng một bản giả trả về dữ liệu cố định, rồi kiểm tra tool có rút gọn đúng, có che số điện thoại, có ép giới hạn log hay không, mà không cần LLM hay hệ thống thật.
+
 ## Chọn transport: chạy local hay chạy tập trung
 
 MCP có hai cách chạy chính, và lựa chọn này định hình cả kiến trúc.
