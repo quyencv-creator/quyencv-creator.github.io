@@ -3,7 +3,7 @@ title: "Tìm việc bằng AI: tính năng search bằng LLM hoạt động th�
 description: Phân tích tính năng "tìm việc bằng AI" trên các trang tuyển dụng - hiểu câu hỏi tự nhiên, chuẩn hóa tin tuyển dụng, hybrid search kết hợp từ khóa và vector, rerank và giải thích kết quả. Kèm kiến trúc, luồng xử lý, quy trình tích hợp vào hệ thống search có sẵn và phác thảo implement bằng Go.
 pubDate: 2026-12-02
 tags: [ai, golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 Gần đây một số trang tuyển dụng thêm ô "Tìm việc bằng AI". Thay vì chọn từ khóa, địa điểm, mức lương trong các bộ lọc, người tìm việc gõ một câu bình thường:

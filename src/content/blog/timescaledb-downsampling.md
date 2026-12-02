@@ -3,7 +3,7 @@ title: "Lưu và truy vấn dữ liệu chuỗi thời gian: TimescaleDB và dow
 description: Khi nào cần database chuỗi thời gian và khi nào Postgres thường là đủ. Giải thích hypertable, nén, retention, continuous aggregate và downsampling trong TimescaleDB, những bẫy khi gộp dữ liệu, và cách đưa bảng lớn có sẵn sang TimescaleDB mà không downtime.
 pubDate: 2026-12-02
 tags: [backend, architecture]
-draft: true
+draft: false
 ---
 
 Trong bài [thu thập dữ liệu từ hàng nghìn thiết bị](/blog/thu-thap-du-lieu-thiet-bi-mqtt-go/), collector ghi khoảng 1.000 bản đo mỗi giây vào một "time-series database". Bài này nói tiếp phần đó: dữ liệu chuỗi thời gian là gì, vì sao bảng Postgres thông thường gặp khó với nó, TimescaleDB giải quyết thế nào, và quan trọng nhất: **chỗ nào thật sự cần loại database này**.
