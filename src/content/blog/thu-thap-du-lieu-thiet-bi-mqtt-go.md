@@ -3,7 +3,7 @@ title: "Thu thập dữ liệu từ hàng nghìn thiết bị bằng Go: MQTT, g
 description: Kiến trúc một collector bằng Go nhận dữ liệu từ hàng nghìn thiết bị IoT - MQTT broker và shared subscription, khi nào dùng goroutine cho mỗi kết nối, giới hạn đồng thời bằng semaphore và errgroup, backpressure, ghi theo lô, reconnect có jitter và shutdown không mất dữ liệu.
 pubDate: 2026-12-02
 tags: [golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 Một hệ thống giám sát có 5.000 thiết bị: cảm biến nhiệt độ trong kho lạnh, đồng hồ điện, máy POS. Mỗi thiết bị gửi dữ liệu 5 giây một lần, tức khoảng 1.000 bản tin mỗi giây, và con số này tăng mỗi khi lắp thêm thiết bị. Thiết bị thì mất mạng, khởi động lại, gửi trùng, gửi lệch giờ.
