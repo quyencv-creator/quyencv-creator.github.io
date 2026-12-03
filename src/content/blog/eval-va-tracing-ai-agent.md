@@ -3,7 +3,7 @@ title: "Eval và tracing cho AI agent: kiểm soát rủi ro và truy vết lỗ
 description: AI agent tự chọn công cụ và tự quyết từng bước, nên không thể kiểm tra bằng vài câu hỏi thử tay. Bài viết giải thích cách dùng eval để kiểm soát rủi ro trước và sau khi deploy, và tracing để truy ra agent sai ở bước nào - kèm kiến trúc, luồng xử lý và phác thảo bằng Go.
 pubDate: 2026-12-03
 tags: [ai, golang, backend]
-draft: true
+draft: false
 ---
 
 Trong bài [MCP server bằng Go](/blog/mcp-server-golang-he-thong-noi-bo/), LLM được cho dùng các tool `get_order` và `search_logs` để trả lời đội vận hành. Giờ thêm một bước: cho nó xử lý luôn yêu cầu của khách, kể cả tool `refund_order`. Lúc này nó không còn là chatbot trả lời câu hỏi nữa, mà là một **agent**: tự đọc yêu cầu, tự chọn tool, tự quyết bước tiếp theo, và có thể làm thay đổi dữ liệu thật.
