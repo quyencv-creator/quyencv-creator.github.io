@@ -3,7 +3,7 @@ title: "Maintain ứng dụng có tích hợp LLM: không phải làm một lầ
 description: Tính năng LLM chạy tốt lúc ra mắt rồi hỏng dần theo những cách mà code thông thường không gặp - model bị thay, chất lượng trôi, tài liệu RAG lỗi thời, prompt phình to, chi phí tăng, người dùng dùng theo cách không ai ngờ. Bài viết đi qua từng vấn đề phát sinh, cách sửa, và những thứ đội dev phải duy trì lâu dài.
 pubDate: 2026-12-04
 tags: [ai, backend]
-draft: true
+draft: false
 ---
 
 Một tính năng code thông thường, nếu không ai đụng vào, sẽ chạy y như ngày đầu. Một tính năng dùng LLM thì không. Nó có thể hỏng dần dù không ai sửa dòng code nào, vì những thứ nó phụ thuộc vào luôn thay đổi: model do bên ngoài quản lý, dữ liệu do người dùng tạo ra, tài liệu do các phòng ban khác cập nhật, và cách người dùng hỏi cũng thay đổi theo thời gian.
