@@ -8,11 +8,11 @@ const count = (tag: string) => posts.filter((p) => p.data.tags.includes(tag)).le
 
 const stacks = [
   {
-    tag: 'golang', name: 'Golang', mark: 'Go',
+    tag: 'golang', name: 'Golang', mark: 'Go', exp: '2 năm kinh nghiệm',
     text: 'Viết service backend, xử lý đồng thời với goroutine và context, outbox, background job, và vận hành chúng trên production.',
   },
   {
-    tag: 'ruby', name: 'Ruby on Rails', mark: 'Rb',
+    tag: 'ruby', name: 'Ruby on Rails', mark: 'Rb', exp: '7 năm kinh nghiệm',
     text: 'Làm Rails: service object, Sidekiq ở lưu lượng lớn, locking và race condition, load test, và giữ cho codebase lớn vẫn dễ sửa.',
   },
   {
@@ -36,7 +36,7 @@ const picks = [
       <p class="ab-kicker">Backend developer</p>
       <h1>Xin chào, mình là Quyền</h1>
       <p class="ab-lead">
-        Mình làm backend với <strong>Golang</strong> và <strong>Ruby on Rails</strong>: thiết kế service, xử lý dữ liệu,
+        Mình làm backend với <strong>Ruby on Rails</strong> (7 năm) và <strong>Golang</strong> (2 năm): thiết kế service, xử lý dữ liệu,
         hàng đợi, cache, và giữ cho hệ thống chạy ổn khi lên production. Gần đây mình dành nhiều thời gian cho việc
         đưa LLM vào hệ thống thật một cách có kiểm soát.
       </p>
@@ -56,6 +56,7 @@ const picks = [
       <a class={`ab-card ab-${s.tag}`} href={url(`/tags/${s.tag}/`)}>
         <span class="ab-mark" aria-hidden="true">{s.mark}</span>
         <h3>{s.name}</h3>
+        {s.exp && <span class="ab-exp">{s.exp}</span>}
         <p>{s.text}</p>
         <span class="ab-count">{count(s.tag)} bài viết →</span>
       </a>
@@ -128,6 +129,7 @@ const picks = [
   .ab-mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 10px;
     background: var(--c); color: #fff; font-weight: 800; font-size: .9rem; }
   .ab-card h3 { margin: .4rem 0 0; font-size: 1.1rem; }
+  .ab-exp { align-self: flex-start; padding: .12rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 40%, var(--bg)); }
   .ab-card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.6; flex: 1; }
   .ab-count { margin-top: .4rem; font-size: .85rem; font-weight: 600; color: var(--c); }
 
