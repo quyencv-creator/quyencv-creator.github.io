@@ -214,3 +214,72 @@ Khi giảm số bản sao worker, các worker bị dừng phải **xử lý nố
 - **Một hàng đợi cho mọi loại job.** Job quan trọng chờ sau job không quan trọng, chính là nguyên nhân bán quá số lượng trong tình huống này.
 - **Scheduler chạy trong mọi bản sao worker.** Mỗi job định kỳ chạy N lần, ví dụ N email nhắc thanh toán cho cùng một khách.
 - **Quên giảm lại sau sự kiện.** Hệ thống chạy dư sức cả tháng, tốn tiền, và giữ nhiều kết nối DB không cần thiết.
+
+## Bonus: nếu deploy trên AWS
+
+Trên VM, mọi việc scale ở trên đều làm bằng tay: tăng `replicas`, đổi cấu hình, deploy lại. AWS có sẵn các dịch vụ làm phần lớn việc đó tự động. Với một đội đang chạy Docker trên VM, đường chuyển ít đau nhất thường là **ECS trên Fargate**: vẫn chạy đúng image cũ, nhưng không còn phải quản lý máy.
+
+### Kiến trúc tương ứng
+
+| Trên VM | Trên AWS | Thay đổi gì |
+|---|---|---|
+| Caddy cân bằng tải | **Application Load Balancer (ALB)** | Health check theo `/ready`, tự loại task lỗi, TLS qua ACM |
+| `replicas` của api | **ECS service** chạy trên Fargate | Số task tự tăng giảm, không cần biết task chạy trên máy nào |
+| `replicas` của worker | **ECS service** riêng cho từng loại worker | Scale theo hàng đợi, độc lập với API |
+| Redis + Asynq | **ElastiCache** (giữ Asynq), hoặc **SQS** cho job quan trọng | SQS có sẵn metric độ dài hàng đợi để scale |
+| Postgres tự chạy | **RDS / Aurora** + **RDS Proxy** | Gom kết nối khi số task tăng |
+| Blue-green bằng script | Rolling deploy của ECS, hoặc blue-green qua CodeDeploy | Có sẵn tự quay lại khi deploy lỗi |
+
+### Tự scale API
+
+ECS dùng **Application Auto Scaling** với kiểu **target tracking**: bạn đặt một mục tiêu, AWS tự thêm bớt task để giữ con số đó.
+
+- Mục tiêu theo **CPU trung bình** (ví dụ 60%), hoặc tốt hơn với web là **số request mỗi task** lấy từ ALB (`ALBRequestCountPerTarget`). Số request phản ánh tải trực tiếp hơn CPU.
+- **Min và max** số task: min đủ để chịu tải thường và có dự phòng khi một task chết; **max bị giới hạn bởi database**, không phải bởi ngân sách. Max 50 task × 20 kết nối mỗi task là 1.000 kết nối, vượt xa sức của hầu hết database.
+- **Scale ra nhanh, scale vào chậm**: thêm task ngay khi tải tăng, nhưng chờ lâu hơn rồi mới bớt, để không dao động lên xuống liên tục.
+- **Scheduled scaling** cho đợt sale biết trước: đặt lịch nâng min task lên từ 30 phút trước giờ mở bán. Tự scale phản ứng sau khi tải đã tăng, và mỗi task mới cần thời gian khởi động; với đợt sale mở bán đúng 0 giờ, đợi tải tăng rồi mới scale là đã muộn.
+
+### Tự scale worker theo hàng đợi
+
+Đây là chỗ AWS khác biệt nhiều nhất so với làm tay. Worker nên scale theo **lượng job tồn đọng trên mỗi worker**, không theo CPU, vì worker chờ API email thì CPU rất thấp dù hàng đợi đang dồn.
+
+- Nếu dùng **SQS**: SQS có sẵn metric số message đang chờ. Cách AWS khuyến nghị là tính **backlog trên mỗi task** (số message chờ chia số task đang chạy), rồi đặt target tracking theo con số đó. Ví dụ một task xử lý 10 job mỗi giây và chấp nhận trễ tối đa 30 giây, thì mục tiêu là 300 message mỗi task.
+- Nếu giữ **Asynq trên ElastiCache**: hàng đợi nằm trong Redis nên AWS không tự đọc được độ dài. Cần một tiến trình nhỏ đọc độ dài từng queue và đẩy lên **CloudWatch** dưới dạng metric tùy chỉnh, rồi scale theo metric đó. Làm được, nhưng là thêm một thứ phải duy trì. Vì vậy nhiều đội chuyển riêng các job quan trọng (trừ kho, thanh toán) sang SQS.
+- **Mỗi loại worker một ECS service** với quy tắc scale riêng: `critical` scale rất nhạy để luôn trễ dưới vài giây; `low` có thể giữ ít task và để hàng đợi dài.
+- **Bảo vệ task đang chạy job khi scale vào**: ECS có cơ chế **scale-in protection** cho task. Worker bật nó khi đang xử lý job dài và tắt khi xong, để AWS không dừng đúng task đang làm dở. Thời gian chờ khi dừng task (`stopTimeout`) trên Fargate có giới hạn tối đa, nên job dài hơn mức đó phải được thiết kế để chạy lại được từ đầu hoặc từ điểm lưu.
+
+Một lựa chọn khác cho worker là **Lambda nhận job từ SQS**: AWS tự chạy thêm bản khi hàng đợi dài, không cần cấu hình scale. Hợp với job ngắn, độc lập. Nhưng phải đặt **giới hạn số bản chạy đồng thời** (reserved concurrency), vì Lambda có thể bật hàng trăm bản cùng lúc và làm cạn kết nối database trong vài giây.
+
+### Database khi số task thay đổi liên tục
+
+Tự scale làm số task, và do đó số kết nối, thay đổi liên tục. Đây là chỗ hay sập nhất khi chuyển lên AWS.
+
+- **RDS Proxy** đứng giữa task và database, gom hàng trăm kết nối từ các task thành một số ít kết nối thật tới database. Vai trò giống pgbouncer, nhưng do AWS vận hành.
+- **Aurora** có thể tự thêm read replica khi tải đọc tăng. Aurora Serverless v2 tự tăng giảm sức của database theo tải, hợp với tải lên xuống thất thường, nhưng cần đo chi phí cho mức tải thật trước khi chọn.
+- Max số task của API và worker vẫn phải được tính ngược từ sức của database, như bảng tính kết nối ở trên.
+
+### Deploy an toàn hơn
+
+- ECS **deployment circuit breaker**: nếu task mới liên tục không qua health check, ECS tự dừng deploy và quay lại bản trước. Đây là phiên bản có sẵn của phần smoke test và tự quay lại mà bài blue-green phải tự viết bằng script.
+- ALB chỉ gửi request tới task đã qua health check, và **xả kết nối** (deregistration delay) trước khi dừng task cũ, tương đương bước xả request trong blue-green.
+
+### Còn EKS thì sao
+
+Nếu đội đã dùng Kubernetes hoặc có nhiều service, **EKS** cho cùng khả năng với các công cụ của Kubernetes: **HPA** scale API theo CPU hoặc số request, **KEDA** scale worker theo độ dài hàng đợi (đọc được cả SQS lẫn Redis, nên không cần tự đẩy metric như với ECS), và **Karpenter** tự thêm bớt máy chủ cho cluster. Đổi lại là phải vận hành cả một cluster. Với tình huống trong bài, một web bán hàng với một API và vài loại worker, ECS trên Fargate là đủ và đơn giản hơn nhiều.
+
+### Gợi ý cho tình huống trong bài
+
+```
+ALB (health check /ready)
+  └─ ECS service api        target tracking: request mỗi task
+                            min 3, max 20 (tính từ RDS Proxy)
+                            scheduled scaling trước giờ sale
+
+SQS critical ──▶ ECS service worker-critical   scale theo backlog mỗi task, rất nhạy
+ElastiCache  ──▶ ECS service worker-default    scale theo metric CloudWatch tự đẩy
+                 ECS service scheduler          cố định 1 task
+
+RDS Proxy ──▶ Aurora PostgreSQL (+ read replica cho truy vấn đọc nặng)
+```
+
+Tự scale không thay thế được phần đo nút thắt ở đầu bài. Nó chỉ làm nhanh hơn việc **thêm task**. Nếu nút thắt là database, là một hàng đợi thiết kế sai hay là hạn mức của dịch vụ email, tự scale sẽ chỉ thêm task nhanh hơn vào đúng chỗ đang nghẽn.
