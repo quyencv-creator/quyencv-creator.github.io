@@ -62,6 +62,33 @@ const picks = [
     ))}
   </div>
 
+  <h2 class="ab-h2">Side project đang làm</h2>
+  <article class="ab-project">
+    <div class="ab-project-head">
+      <h3><code>order-support-agent</code></h3>
+      <span class="ab-status">Đang phát triển</span>
+    </div>
+    <p>
+      Một AI agent hỗ trợ xử lý yêu cầu về đơn hàng cho đội vận hành và chăm sóc khách hàng: tra trạng thái đơn,
+      tìm log liên quan để tìm nguyên nhân đơn bị trễ, và đề xuất hướng xử lý. Agent truy cập hệ thống nội bộ qua một
+      MCP server viết bằng Go, với quyền theo người dùng thật, che dữ liệu cá nhân và audit mọi lời gọi tool.
+    </p>
+    <p>
+      Trọng tâm của dự án không phải là cho LLM gọi được API, mà là làm cho nó an toàn khi lên production:
+      hành động có hậu quả như hoàn tiền phải qua guardrail bằng code và người duyệt, mọi thay đổi prompt hay model
+      đi qua bộ eval, và mỗi lần chạy đều có trace để truy ra agent sai ở bước nào.
+    </p>
+    <ul class="ab-tags">
+      {['Go', 'MCP', 'LLM tool use', 'PostgreSQL', 'OpenTelemetry', 'Eval'].map((t) => <li>{t}</li>)}
+    </ul>
+    <p class="ab-project-links">
+      Ghi chép trong quá trình làm:
+      <a href={url('/blog/mcp-server-golang-he-thong-noi-bo/')}>MCP server bằng Go</a> ·
+      <a href={url('/blog/eval-va-tracing-ai-agent/')}>Eval và tracing cho AI agent</a> ·
+      <a href={url('/blog/maintain-ung-dung-tich-hop-llm/')}>Maintain ứng dụng tích hợp LLM</a>
+    </p>
+  </article>
+
   <h2 class="ab-h2">Về blog này</h2>
   <p>
     Đây là nơi mình ghi lại những gì gặp khi làm hệ thống thật: không chỉ cú pháp, mà là kiến trúc, lý do của từng
@@ -103,6 +130,17 @@ const picks = [
   .ab-card h3 { margin: .4rem 0 0; font-size: 1.1rem; }
   .ab-card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.6; flex: 1; }
   .ab-count { margin-top: .4rem; font-size: .85rem; font-weight: 600; color: var(--c); }
+
+  .ab-project { padding: 1.4rem 1.5rem; border: 1px solid var(--border); border-left: 4px solid #7c3aed; border-radius: 14px; background: var(--bg); }
+  .ab-project-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+  .ab-project h3 { margin: 0; font-size: 1.15rem; }
+  .ab-project h3 code { font-size: 1.05rem; background: none; padding: 0; }
+  .ab-status { padding: .15rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; color: #15803d;
+    background: color-mix(in srgb, #22c55e 15%, var(--bg)); border: 1px solid color-mix(in srgb, #22c55e 40%, var(--bg)); }
+  .ab-project p { margin: .8rem 0 0; line-height: 1.7; }
+  .ab-tags { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; margin: 1rem 0 0; }
+  .ab-tags li { padding: .2rem .65rem; border-radius: 999px; font-size: .8rem; border: 1px solid var(--border); color: var(--muted); }
+  .ab-project-links { font-size: .9rem; color: var(--muted); }
 
   .ab-picks { padding-left: 1.2rem; line-height: 1.9; }
 
