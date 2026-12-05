@@ -56,7 +56,7 @@ const proofs = [
   },
 ].map((p) => ({ ...p, post: byId(p.id) })).filter((p) => p.post);
 
-const orderedServices = [...services].sort((a) => (a.slug === 'mentoring' ? -1 : 1));
+const orderedServices = services;
 ---
 <Base wide>
   <!-- ---------- Hero ---------- -->
@@ -64,7 +64,7 @@ const orderedServices = [...services].sort((a) => (a.slug === 'mentoring' ? -1 :
     <div class="lp-hero-text">
       <p class="lp-eyebrow"><span class="dot" aria-hidden="true"></span>Backend engineer · Go · Ruby · PostgreSQL</p>
       <h1>Hệ thống backend <span class="grad">chạy đúng, chạy nhanh</span>, và không sập khi tôi ngủ.</h1>
-      <p class="lp-lead">{SITE_DESCRIPTION} Mỗi bài viết đi kèm code chạy thật và số đo thật. Nếu bạn cần người đồng hành 1-1, mình có mentoring và hỗ trợ kỹ thuật trực tuyến.</p>
+      <p class="lp-lead">{SITE_DESCRIPTION} Mỗi bài viết đi kèm code chạy thật và số đo thật. Nếu bạn cần người review thiết kế, tích hợp hệ thống hay tích hợp LLM, mình có thể giúp.</p>
       <div class="lp-actions">
         <a class="button lg" href={url('/services/')}>Xem dịch vụ</a>
         <a class="button secondary lg" href={url('/posts/')}>Đọc bài viết</a>
@@ -138,7 +138,7 @@ stock: bán <span class="ok">100</span>, còn <span class="ok">0</span>
           <span class={`lp-icon ${s.icon}`} aria-hidden="true"></span>
           <h3>{s.title}</h3>
           <p class="sum">{s.summary}</p>
-          <p class="outcome"><strong>Sau buổi:</strong> {s.outcome}</p>
+          <p class="outcome"><strong>Kết quả:</strong> {s.outcome}</p>
           <ul>{s.scope.slice(0, 3).map((x) => <li>{x}</li>)}</ul>
           <p class="meta">{s.duration} · {s.format.split('.')[0]}</p>
           <a class="button" href={url(`/services/${s.slug}/`)}>Xem chi tiết</a>
@@ -146,8 +146,8 @@ stock: bán <span class="ok">100</span>, còn <span class="ok">0</span>
       ))}
     </div>
     <ol class="lp-steps">
-      <li><span>1</span><div><strong>Gửi vấn đề</strong><p>Mục tiêu của buổi, link repo hoặc CV nếu cần, để buổi tập trung đúng chỗ.</p></div></li>
-      <li><span>2</span><div><strong>Buổi 1-1 qua video</strong><p>Chia sẻ màn hình, cùng chẩn đoán và giải quyết trên chính vấn đề của bạn.</p></div></li>
+      <li><span>1</span><div><strong>Gửi vấn đề</strong><p>Mô tả hệ thống, vấn đề đang gặp và mục tiêu, kèm tài liệu hoặc repo nếu có.</p></div></li>
+      <li><span>2</span><div><strong>Trao đổi và thống nhất phạm vi</strong><p>Họp online để hiểu đúng bài toán, chốt phạm vi, mốc và cách làm việc.</p></div></li>
       <li><span>3</span><div><strong>Ghi chú và bước tiếp theo</strong><p>Tóm tắt những gì đã làm và hướng đi tiếp, để bạn tự làm tiếp được.</p></div></li>
     </ol>
   </section>
@@ -189,8 +189,8 @@ stock: bán <span class="ok">100</span>, còn <span class="ok">0</span>
 
   <!-- ---------- CTA cuối ---------- -->
   <section class="lp-final">
-    <h2>Đang kẹt ở một vấn đề kỹ thuật, hay cần định hướng để tiến nhanh hơn?</h2>
-    <p>Một buổi 1-1 tập trung thường đáng giá hơn nhiều tuần tự mò mẫm.</p>
+    <h2>Đang thiết kế hệ thống mới, cần tích hợp, hay hệ thống hiện tại bắt đầu đuối?</h2>
+    <p>Phát hiện vấn đề ở bản thiết kế rẻ hơn nhiều so với sửa nó trên production.</p>
     <div class="lp-actions">
       <a class="button lg light" href={url('/services/')}>Chọn dịch vụ</a>
       <a class="button lg ghost" href={url('/contact/')}>Liên hệ</a>

@@ -4,15 +4,15 @@ import { services, BOOKING_URL, priceLabel } from '../../data/services';
 import { getPosts, url } from '../../utils';
 import { getAllSeries } from '../../utils-series';
 
-const ordered = [...services].sort((a) => (a.slug === 'mentoring' ? -1 : 1));
+const ordered = services;
 const postCount = (await getPosts()).length;
 const seriesCount = (await getAllSeries()).length;
 ---
-<Base title="Dịch vụ" description="Mentoring 1-1 cho junior developer và hỗ trợ kỹ thuật trực tuyến qua gọi video.">
+<Base title="Dịch vụ" description="Tư vấn thiết kế hệ thống, tích hợp hệ thống và tích hợp LLM, mentoring 1-1 cho junior developer.">
   <header class="svc-head">
     <p class="lp-kicker">Dịch vụ</p>
-    <h1>Làm việc 1-1, tập trung đúng vấn đề của bạn</h1>
-    <p class="lead">Gọi video, chia sẻ màn hình, giải quyết trên chính dự án hoặc máy tính của bạn. Không slide, không lý thuyết chung chung.</p>
+    <h1>Thiết kế, tích hợp và vận hành hệ thống backend</h1>
+    <p class="lead">Làm việc trên chính hệ thống và codebase của bạn, với Go, Ruby on Rails, PostgreSQL và LLM. Không slide, không lý thuyết chung chung.</p>
   </header>
 
   <div class="svc-grid">
@@ -29,7 +29,7 @@ const seriesCount = (await getAllSeries()).length;
           </div>
           <h2><a href={url(`/services/${s.slug}/`)}>{s.title}</a></h2>
           <p class="svc-sum">{s.summary}</p>
-          <p class="svc-outcome"><strong>Sau buổi:</strong> {s.outcome}</p>
+          <p class="svc-outcome"><strong>Kết quả:</strong> {s.outcome}</p>
           <p class="svc-label">Phù hợp nếu bạn là</p>
           <ul class="checks">{s.audience.map((x) => <li>{x}</li>)}</ul>
           <div class="svc-actions">
@@ -45,11 +45,11 @@ const seriesCount = (await getAllSeries()).length;
 
   <section class="lp-section">
     <p class="lp-kicker">Quy trình</p>
-    <h2 class="lp-h2">Một buổi làm việc diễn ra thế nào</h2>
+    <h2 class="lp-h2">Làm việc diễn ra thế nào</h2>
     <ol class="lp-steps">
-      <li><span>1</span><div><strong>Gửi vấn đề</strong><p>Mục tiêu của buổi, link repo, CV hoặc mô tả lỗi, để buổi tập trung đúng chỗ.</p></div></li>
-      <li><span>2</span><div><strong>Buổi 1-1 qua video</strong><p>Chia sẻ màn hình, cùng chẩn đoán và giải quyết trên chính vấn đề của bạn.</p></div></li>
-      <li><span>3</span><div><strong>Ghi chú và bước tiếp theo</strong><p>Tóm tắt những gì đã làm và hướng đi tiếp, để bạn tự làm tiếp được.</p></div></li>
+      <li><span>1</span><div><strong>Gửi vấn đề</strong><p>Mô tả hệ thống, vấn đề và mục tiêu, kèm tài liệu, repo hoặc CV tùy dịch vụ.</p></div></li>
+      <li><span>2</span><div><strong>Trao đổi và thống nhất phạm vi</strong><p>Họp online để hiểu đúng bài toán, chốt phạm vi, mốc và cách làm việc.</p></div></li>
+      <li><span>3</span><div><strong>Kết quả và bàn giao</strong><p>Báo cáo, code hoặc ghi chú kèm hướng đi tiếp, để team tự duy trì được.</p></div></li>
     </ol>
   </section>
 

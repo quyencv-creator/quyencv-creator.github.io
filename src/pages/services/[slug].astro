@@ -22,7 +22,7 @@ const others = services.filter((x) => x.slug !== s.slug);
         <span class={`lp-icon ${s.icon}`} aria-hidden="true"></span>
         <h1>{s.title}</h1>
         <p class="lead">{s.summary}</p>
-        <p class="svc-outcome"><strong>Sau buổi:</strong> {s.outcome}</p>
+        <p class="svc-outcome"><strong>Kết quả:</strong> {s.outcome}</p>
       </header>
 
       <section class="svc-block">
@@ -65,7 +65,7 @@ const others = services.filter((x) => x.slug !== s.slug);
         {booking
           ? <a class="button lg" href={booking} target="_blank" rel="noopener">Đặt lịch</a>
           : <a class="button lg" href={url('/contact/')}>Liên hệ đặt lịch</a>}
-        <p class="svc-note">Gửi trước mục tiêu của buổi để buổi làm việc tập trung đúng vấn đề.</p>
+        <p class="svc-note">Gửi trước mô tả vấn đề và mục tiêu để trao đổi đúng trọng tâm.</p>
       </div>
     </aside>
   </div>
