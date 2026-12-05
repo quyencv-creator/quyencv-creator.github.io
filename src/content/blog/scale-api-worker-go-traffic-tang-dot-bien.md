@@ -3,7 +3,7 @@ title: "Tình huống: web bán hàng Go có 1 container API và 1 container wor
 description: Một web bán hàng viết bằng Go chạy 1 container API và 1 container worker, traffic và số job tăng mạnh trong đợt sale. Bài viết đi qua cách tìm nút thắt trước khi scale, scale API và worker theo hai tín hiệu khác nhau, tách hàng đợi theo độ ưu tiên, tính tổng kết nối database, bảo vệ hệ thống khi vượt sức, kèm cấu hình minh họa và những sai lầm hay gặp.
 pubDate: 2026-12-05
 tags: [golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Tình huống
