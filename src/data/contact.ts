@@ -5,6 +5,6 @@ export const CONTACT = {
   social: [
     { label: 'Telegram', href: 'https://t.me/your-username' },
     { label: 'LinkedIn', href: 'https://www.linkedin.com/in/your-username' },
-    { label: 'GitHub', href: 'https://github.com/your-username' },
+    { label: 'GitHub', href: 'https://github.com/quyencv-creator' },
   ],
 };
