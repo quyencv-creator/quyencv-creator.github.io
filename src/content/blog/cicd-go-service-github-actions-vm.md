@@ -3,7 +3,7 @@ title: "CI/CD cho Go service không dùng Kubernetes: GitHub Actions và VM đ�
 description: Thiết kế pipeline CI/CD cho Go service chạy trên VM bằng GitHub Actions - kiểm tra mỗi PR, build image distroless gắn commit SHA, migration theo expand-contract, blue-green deploy có duyệt tay, rollback một nút bấm, bảo mật secret và action, vận hành sau deploy, những lỗi hay gặp và khi nào nên chuyển sang Kubernetes.
 pubDate: 2026-12-05
 tags: [golang, devops, backend]
-draft: true
+draft: false
 ---
 
 Không phải đội nào cũng cần Kubernetes. Một đội vài người, vài service Go, vài nghìn người dùng, chạy trên hai ba VM là hoàn toàn bình thường. Thứ họ cần không phải là cluster, mà là một quy trình deploy **lặp lại được, không downtime, quay lại được trong một phút**, và không phụ thuộc vào việc người deploy hôm nay có nhớ đủ các bước hay không.

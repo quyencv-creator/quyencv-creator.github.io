@@ -3,7 +3,7 @@ title: "Blue-green deploy trên một VM với Caddy hoặc Nginx: chuyển phi�
 description: Cách làm blue-green deploy cho Go service chạy bằng Docker trên VM, không cần Kubernetes - hai container ở hai port, chờ /ready, đổi upstream của reverse proxy, xả request đang dở rồi mới dừng bản cũ. Kèm sơ đồ trạng thái, smoke test, tự quay lại khi lỗi và những chỗ hay hỏng như job chạy trùng, connection pool gấp đôi.
 pubDate: 2026-12-05
 tags: [golang, devops, backend]
-draft: true
+draft: false
 ---
 
 Bài này là phần chi tiết của bước deploy trong bài [CI/CD cho Go service không dùng Kubernetes](/blog/cicd-go-service-github-actions-vm/). Bối cảnh: một hoặc vài VM, service Go chạy bằng Docker, phía trước là Caddy hoặc Nginx làm reverse proxy. Mục tiêu: mỗi lần deploy, người dùng không nhận lỗi 502, không có request nào bị cắt giữa chừng, và nếu bản mới hỏng thì quay lại bản cũ trong vài giây.
