@@ -64,6 +64,7 @@ const picks = [
   </div>
 
   <h2 class="ab-h2">Side project đang làm</h2>
+  <div class="ab-projects">
   <article class="ab-project">
     <div class="ab-project-head">
       <h3><code>order-support-agent</code></h3>
@@ -89,6 +90,31 @@ const picks = [
       <a href={url('/blog/maintain-ung-dung-tich-hop-llm/')}>Maintain ứng dụng tích hợp LLM</a>
     </p>
   </article>
+
+    <article class="ab-project ab-project-py">
+      <div class="ab-project-head">
+        <h3><code>python-job-analyzer</code></h3>
+        <span class="ab-status">Đang phát triển</span>
+      </div>
+      <p>
+        Công cụ thu thập tin tuyển dụng từ nhiều nguồn, dùng LLM chuẩn hóa nội dung tự do thành dữ liệu có cấu trúc
+        (kỹ năng, cấp bậc, mức lương, hình thức làm việc), rồi phân tích xu hướng thị trường: kỹ năng nào đang được
+        tìm nhiều, mức lương theo stack và kinh nghiệm, và tin nào khớp với một hồ sơ cụ thể.
+      </p>
+      <p>
+        Phần khó nằm ở dữ liệu: tin trùng đăng ở nhiều nơi, lương ghi theo đủ kiểu, và LLM trích xuất sai thì phải
+        phát hiện được bằng schema validation và bộ mẫu kiểm tra, thay vì tin vào output.
+      </p>
+      <ul class="ab-tags">
+        {['Python', 'LLM extraction', 'Pydantic', 'pandas', 'Embedding', 'Hybrid search'].map((t) => <li>{t}</li>)}
+      </ul>
+      <p class="ab-project-links">
+        Ghi chép liên quan:
+        <a href={url('/blog/tim-viec-bang-ai-llm-search/')}>Tìm việc bằng AI: search bằng LLM</a> ·
+        <a href={url('/blog/he-sinh-thai-python-ai-llm-rag/')}>Hệ sinh thái Python cho AI, LLM, RAG</a>
+      </p>
+    </article>
+  </div>
 
   <h2 class="ab-h2">Về blog này</h2>
   <p>
@@ -133,6 +159,8 @@ const picks = [
   .ab-card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.6; flex: 1; }
   .ab-count { margin-top: .4rem; font-size: .85rem; font-weight: 600; color: var(--c); }
 
+  .ab-projects { display: grid; gap: 1rem; }
+  .ab-project-py { border-left-color: #3776ab !important; }
   .ab-project { padding: 1.4rem 1.5rem; border: 1px solid var(--border); border-left: 4px solid #7c3aed; border-radius: 14px; background: var(--bg); }
   .ab-project-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
   .ab-project h3 { margin: 0; font-size: 1.15rem; }
