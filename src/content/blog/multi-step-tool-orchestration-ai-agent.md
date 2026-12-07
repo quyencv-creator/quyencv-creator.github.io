@@ -3,7 +3,7 @@ title: "Multi-step tool orchestration: điều phối AI agent gọi nhiều too
 description: Khi một yêu cầu cần agent gọi chục tool nối tiếp nhau, vòng lặp "để LLM tự quyết từng bước" bắt đầu lặp, quên bước, tốn token và hỏng giữa chừng. Bài viết lấy ví dụ một agent tìm việc để phân tích các kiểu orchestration, cách chia việc giữa code và LLM, quản lý state, chạy song song, xử lý lỗi và chặn hành động có hậu quả - kèm kiến trúc và phác thảo bằng Go.
 pubDate: 2026-12-07
 tags: [ai, golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 Một agent tìm việc nhận yêu cầu thế này:
