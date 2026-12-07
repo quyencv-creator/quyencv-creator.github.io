@@ -575,7 +575,7 @@ body.wide .card:hover { border-color: var(--accent); transform: translateY(-2px)
 .crosses li::before { content: "✕"; background: color-mix(in srgb, #cf222e 12%, transparent); color: #cf222e; }
 @media (prefers-color-scheme: dark) { .checks li::before { color: #3fb950; } .crosses li::before { color: #f85149; } }
 .svc-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: auto; padding-top: 1.5rem; }
-.svc-why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.svc-why { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
 .svc-why a { display: grid; gap: .35rem; padding: 1.25rem 1.35rem; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--fg); }
 .svc-why a:hover { text-decoration: none; border-color: var(--accent); }
 .svc-why strong { font-family: var(--serif); font-weight: 500; font-size: 1.5rem; color: var(--accent); }
