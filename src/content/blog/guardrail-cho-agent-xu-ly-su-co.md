@@ -3,7 +3,7 @@ title: "Guardrail cho AI agent xử lý sự cố: chỉ đọc mặc định, n
 description: "Một agent hỗ trợ trực sự cố lúc 2 giờ sáng rất có ích khi nó đọc log, metric và lịch sử deploy nhanh hơn người. Nó trở nên nguy hiểm khi được quyền restart, rollback hay scale trên production mà không ai duyệt. Bài viết đi qua một sự cố thật để thiết kế ba lớp guardrail: quyền chỉ đọc mặc định, phê duyệt rõ ràng trước mọi hành động khắc phục, và audit trail ghi lại agent đã thấy gì và làm gì - kèm kiến trúc và phác thảo bằng Go."
 pubDate: 2026-12-08
 tags: [ai, golang, backend, architecture, devops]
-draft: true
+draft: false
 ---
 
 ## Bài toán: 2 giờ sáng, hàng đợi đơn hàng ngừng chạy

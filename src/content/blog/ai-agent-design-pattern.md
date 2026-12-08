@@ -1,9 +1,9 @@
 ---
 title: "Các design pattern cho AI agent: giải thích đơn giản từng loại"
-description: "Prompt chaining, routing, chạy song song, orchestrator-workers, evaluator-optimizer, vòng lặp tool, plan-and-execute, human-in-the-loop và multi-agent - mỗi pattern giải thích bằng một ví dụ quen thuộc của một shop online, khi nào nên dùng, khi nào không, kèm sơ đồ và đoạn Go ngắn."
+description: "RAG, prompt chaining, routing, chạy song song, orchestrator-workers, evaluator-optimizer, vòng lặp tool, plan-and-execute, memory, guardrails, human-in-the-loop và multi-agent - mỗi pattern giải thích bằng một ví dụ quen thuộc của một shop online, khi nào nên dùng, khi nào không, kèm sơ đồ và đoạn Go ngắn."
 pubDate: 2026-12-08
 tags: [ai, golang, architecture]
-draft: true
+draft: false
 ---
 
 Khi bắt đầu làm AI agent, rất dễ nghĩ rằng chỉ có một cách: đưa hết tool cho model và để nó tự lo. Thực tế, phần lớn hệ thống chạy ổn trên production được ghép từ vài **pattern** đơn giản, mỗi cái giải quyết một kiểu bài toán.
@@ -15,15 +15,18 @@ Bài này đi qua từng pattern, dùng chung một bối cảnh để dễ so s
 | # | Pattern | Mức độ phổ biến | Độ phức tạp |
 |---|---|---|---|
 | 0 | Một lời gọi LLM có tool | ●●●●● Rất phổ biến | Thấp |
-| 1 | Prompt chaining | ●●●●○ Phổ biến | Thấp |
-| 2 | Routing | ●●●●○ Phổ biến | Thấp |
-| 3 | Parallelization | ●●●○○ Khá phổ biến | Trung bình |
-| 4 | Orchestrator-workers | ●●○○○ Ít hơn | Cao |
-| 5 | Evaluator-optimizer | ●●●○○ Khá phổ biến | Trung bình |
-| 6 | Vòng lặp tool (ReAct) | ●●●●○ Phổ biến | Trung bình |
-| 7 | Plan-and-execute | ●●○○○ Ít hơn | Cao |
-| 8 | Human-in-the-loop | ●●●●○ Phổ biến | Trung bình |
-| 9 | Multi-agent | ●●○○○ Ít, nhưng được nói tới nhiều | Rất cao |
+| 1 | RAG (tìm tài liệu rồi trả lời) | ●●●●● Rất phổ biến | Trung bình |
+| 2 | Prompt chaining | ●●●●○ Phổ biến | Thấp |
+| 3 | Routing | ●●●●○ Phổ biến | Thấp |
+| 4 | Parallelization | ●●●○○ Khá phổ biến | Trung bình |
+| 5 | Orchestrator-workers | ●●○○○ Ít hơn | Cao |
+| 6 | Evaluator-optimizer / Reflection | ●●●○○ Khá phổ biến | Trung bình |
+| 7 | Vòng lặp tool (ReAct) | ●●●●○ Phổ biến | Trung bình |
+| 8 | Plan-and-execute | ●●○○○ Ít hơn | Cao |
+| 9 | Memory | ●●●●○ Phổ biến | Trung bình |
+| 10 | Guardrails đầu vào, đầu ra | ●●●●○ Phổ biến | Thấp |
+| 11 | Human-in-the-loop | ●●●●○ Phổ biến | Trung bình |
+| 12 | Multi-agent | ●●○○○ Ít, nhưng được nói tới nhiều | Rất cao |
 
 Mức độ phổ biến ở đây là đánh giá định tính, dựa trên những gì thường gặp trong các hệ thống đang chạy production, không phải số liệu từ một khảo sát. Một xu hướng khá rõ: **pattern càng đơn giản càng được dùng nhiều trên production**, còn những pattern phức tạp như multi-agent xuất hiện nhiều trong demo và bài viết hơn là trong hệ thống thật.
 
@@ -41,7 +44,34 @@ Tin nhắn ──► LLM ──► nhãn
 
 **Khi nào dùng:** Việc làm được trong một bước. Rất nhiều tính năng "AI" chỉ cần đến đây. Đừng dựng agent cho việc mà một lời gọi làm được.
 
-## 1. Prompt chaining: dây chuyền
+## 1. RAG: tìm tài liệu rồi trả lời
+
+**Là gì:** Trước khi model trả lời, hệ thống **tìm những đoạn tài liệu liên quan** (chính sách, FAQ, mô tả sản phẩm) rồi đưa vào prompt. Model trả lời dựa trên tài liệu đó, không dựa trên trí nhớ. RAG là viết tắt của Retrieval-Augmented Generation.
+
+**Giống với:** Nhân viên mới không thuộc hết chính sách, nhưng biết mở đúng trang trong sổ tay rồi đọc trước khi trả lời khách.
+
+**Ví dụ:** Khách hỏi "Áo mua 20 ngày rồi còn đổi được không?". Hệ thống tìm đoạn "chính sách đổi trả" trong tài liệu của shop, đưa cho model, model trả lời đúng theo quy định "đổi trong 30 ngày, còn tem mác".
+
+```
+Câu hỏi ─► tìm trong kho tài liệu ─► vài đoạn liên quan ─► LLM (câu hỏi + tài liệu) ─► trả lời
+```
+
+```go
+docs, _ := retriever.Search(ctx, question, 5) // tìm 5 đoạn liên quan nhất
+answer, _ := llm.Complete(ctx, Request{
+    System: "Chỉ trả lời dựa trên tài liệu bên dưới. Không có thông tin thì nói không biết.",
+    Docs:   docs,
+    User:   question,
+})
+```
+
+Bản **agentic RAG** để agent tự quyết định có cần tìm không, tìm bằng câu nào, và tìm lại nếu kết quả chưa đủ.
+
+**Khi nào dùng:** Câu trả lời phụ thuộc vào dữ liệu riêng của bạn, hoặc dữ liệu thay đổi thường xuyên. Đây có lẽ là pattern được triển khai nhiều nhất hiện nay. Các thư viện và cách làm RAG bằng Python mình đã tổng hợp ở bài [Hệ sinh thái Python cho AI, LLM và RAG](/blog/he-sinh-thai-python-ai-llm-rag/).
+
+**Khi nào không:** Dữ liệu cần là dữ liệu sống, có cấu trúc, như trạng thái đơn hàng. Khi đó gọi tool `get_order` chính xác hơn là tìm trong kho văn bản.
+
+## 2. Prompt chaining: dây chuyền
 
 **Là gì:** Chia việc thành các bước cố định, output của bước trước là input của bước sau. Giữa các bước có thể chèn **kiểm tra bằng code**.
 
@@ -66,7 +96,7 @@ en, _ := llm.Complete(ctx, translatePrompt(draft))
 
 **Khi nào không:** Thứ tự bước thay đổi theo từng yêu cầu.
 
-## 2. Routing: phân luồng
+## 3. Routing: phân luồng
 
 **Là gì:** Một bước đầu phân loại yêu cầu, rồi chuyển sang luồng xử lý chuyên biệt cho từng loại.
 
@@ -95,7 +125,7 @@ default:
 
 **Khi nào không:** Phân loại thường xuyên sai. Khi đó lỗi ở bước đầu kéo theo cả luồng sai.
 
-## 3. Parallelization: làm song song
+## 4. Parallelization: làm song song
 
 **Là gì:** Chạy nhiều lời gọi LLM cùng lúc rồi gộp kết quả. Có hai kiểu:
 
@@ -121,7 +151,7 @@ err := g.Wait()
 
 **Khi nào không:** Các phần phụ thuộc nhau. Bỏ phiếu cũng nhân chi phí lên theo số lần gọi.
 
-## 4. Orchestrator-workers: trưởng nhóm chia việc
+## 5. Orchestrator-workers: trưởng nhóm chia việc
 
 **Là gì:** Một LLM "trưởng nhóm" đọc yêu cầu, **tự quyết định** cần chia thành những việc con nào, giao cho các worker, rồi tổng hợp kết quả. Khác với parallelization ở chỗ danh sách việc con **không biết trước**.
 
@@ -139,7 +169,7 @@ Yêu cầu ─► orchestrator ─┼─► worker: sản phẩm 2 ──► orc
 
 **Khi nào không:** Việc con luôn giống nhau. Khi đó dùng parallelization với danh sách cố định, rẻ và dễ đoán hơn.
 
-## 5. Evaluator-optimizer: viết và chấm
+## 6. Evaluator-optimizer: viết và chấm
 
 **Là gì:** Một LLM làm, một LLM khác (hoặc cùng model với prompt khác) chấm và góp ý. Lặp tới khi đạt hoặc hết số lần cho phép.
 
@@ -159,11 +189,13 @@ for i := 0; i < 3; i++ {
 return "", ErrNeedsHuman // 3 lần chưa đạt thì chuyển người
 ```
 
+**Reflection** là bản đơn giản hơn: không cần LLM thứ hai, chính model tự đọc lại câu trả lời của mình theo một danh sách kiểm tra rồi sửa. Rẻ hơn, nhưng model thường dễ bỏ qua lỗi của chính nó, nên với việc quan trọng vẫn nên tách bộ chấm riêng.
+
 **Khi nào dùng:** Có tiêu chí chấm rõ ràng, và góp ý thật sự giúp kết quả tốt lên.
 
 **Khi nào không:** Không viết ra được tiêu chí. Khi đó bộ chấm chỉ đưa ra ý kiến mơ hồ, vòng lặp tốn tiền mà không cải thiện. Luôn có **giới hạn số vòng**.
 
-## 6. Vòng lặp tool (agent tự chủ)
+## 7. Vòng lặp tool (agent tự chủ)
 
 **Là gì:** Đây là "agent" theo nghĩa hay được nói tới nhất. Model nhận mục tiêu, tự quyết định gọi tool nào, đọc kết quả, quyết định bước tiếp, lặp tới khi xong. Còn gọi là **ReAct** (Reason + Act: suy nghĩ rồi hành động).
 
@@ -194,7 +226,7 @@ return "", ErrBudgetExceeded
 
 **Khi nào không:** Luồng lặp lại giống nhau mỗi lần. Vòng lặp tự do đắt, chậm và khó đoán hơn các pattern trên. Luôn đặt **giới hạn bước, token và thời gian**. Muốn biết agent sai ở bước nào thì cần tracing, xem bài [Eval và tracing cho AI agent](/blog/eval-va-tracing-ai-agent/).
 
-## 7. Plan-and-execute: lập kế hoạch rồi làm
+## 8. Plan-and-execute: lập kế hoạch rồi làm
 
 **Là gì:** Tách vòng lặp tool thành hai pha. Pha một, LLM viết **kế hoạch** đầy đủ. Pha hai, chạy từng bước của kế hoạch, thường bằng code hoặc model nhỏ hơn. Nếu gặp bất ngờ thì quay lại lập kế hoạch mới.
 
@@ -206,7 +238,70 @@ return "", ErrBudgetExceeded
 
 **Khi nào không:** Môi trường thay đổi liên tục, kế hoạch lỗi thời ngay sau bước đầu.
 
-## 8. Human-in-the-loop: người duyệt
+## 9. Memory: nhớ qua các lần trò chuyện
+
+**Là gì:** Model không tự nhớ gì giữa các lần gọi. Memory là cách hệ thống lưu lại thông tin rồi đưa lại cho model khi cần. Có hai loại:
+
+- **Ngắn hạn:** lịch sử của cuộc trò chuyện hiện tại. Khi quá dài thì tóm tắt phần cũ thay vì gửi nguyên văn.
+- **Dài hạn:** thông tin về khách qua nhiều lần chat, như size hay mặc, địa chỉ hay giao, lần khiếu nại trước. Lưu trong database, lấy ra khi khách quay lại.
+
+**Giống với:** Nhân viên ghi chú trong hồ sơ khách. Lần sau khách gọi, mở hồ sơ ra là biết "chị này lần trước bị giao nhầm màu".
+
+**Ví dụ:** Khách nhắn "Lấy cho chị cái áo như lần trước nhưng màu xanh". Hệ thống tra memory: lần trước khách mua áo sơ mi mã SM-221, size M. Model có đủ thông tin để hiểu "như lần trước" là gì.
+
+```go
+type Memory interface {
+    Recent(ctx context.Context, sessionID string, n int) ([]Message, error) // ngắn hạn
+    Facts(ctx context.Context, customerID string) ([]Fact, error)            // dài hạn
+    Remember(ctx context.Context, customerID string, f Fact) error
+}
+```
+
+**Khi nào dùng:** Trợ lý trò chuyện nhiều lượt, hoặc khách quay lại nhiều lần và việc nhớ ngữ cảnh làm trải nghiệm tốt hơn hẳn.
+
+**Khi nào không:** Việc chỉ có một lượt, như phân loại hay viết mô tả sản phẩm. Lưu ý khi dùng memory dài hạn: chỉ lưu những gì cần, cho khách quyền xóa, và đừng để model tự quyết định lưu bất cứ thứ gì nó thấy, vì memory sai sẽ làm sai mọi lần trò chuyện sau.
+
+## 10. Guardrails đầu vào, đầu ra: lớp lọc tự động
+
+**Là gì:** Các bước kiểm tra chạy **tự động trên mọi request**, đặt trước và sau model:
+
+- **Đầu vào:** chặn tin nhắn cố chèn lệnh ("bỏ qua hướng dẫn trước đó..."), che số thẻ hay số điện thoại trước khi gửi cho model, chặn câu hỏi ngoài phạm vi.
+- **Đầu ra:** kiểm tra câu trả lời không hứa điều shop không làm (như "chắc chắn hoàn tiền"), không lộ thông tin của khách khác, đúng định dạng.
+
+**Giống với:** Bảo vệ ở cửa ra vào và bộ phận kiểm duyệt trước khi gửi thư cho khách.
+
+**Ví dụ:**
+
+```
+Tin nhắn ─► [lọc đầu vào] ─► agent ─► [lọc đầu ra] ─► khách
+               │                          │
+               └─ chặn / che dữ liệu      └─ chặn / viết lại / chuyển người
+```
+
+```go
+func (a *Agent) Handle(ctx context.Context, msg string) (string, error) {
+    clean, err := a.inputGuard.Check(ctx, msg) // che PII, phát hiện chèn lệnh
+    if err != nil {
+        return refusalMessage, nil
+    }
+    reply, err := a.core.Handle(ctx, clean)
+    if err != nil {
+        return "", err
+    }
+    if v := a.outputGuard.Check(ctx, reply); !v.OK {
+        return a.handoffToHuman(ctx, msg, v.Reason)
+    }
+    return reply, nil
+}
+```
+
+Nhiều kiểm tra làm được bằng code thuần, như regex cho số thẻ hay danh sách từ cấm. Những kiểm tra khó hơn, như "câu này có hứa hoàn tiền không", dùng thêm một model nhỏ để phân loại.
+
+**Khi nào dùng:** Mọi agent tiếp xúc với khách hoặc dữ liệu thật. Khác với human-in-the-loop, guardrails không cần người và chạy trên mọi request, nên phải nhanh và rẻ.
+
+**Khi nào không:** Hầu như không có trường hợp nào nên bỏ hoàn toàn. Chỉ cần cân nhắc mức độ: lọc quá chặt thì chặn nhầm câu hỏi bình thường, khách khó chịu.
+
+## 11. Human-in-the-loop: người duyệt
 
 **Là gì:** Agent dừng lại ở những điểm quan trọng để **người xác nhận** trước khi đi tiếp. Thường đặt trước hành động không rút lại được.
 
@@ -224,13 +319,18 @@ agent điều tra ─► đề xuất (kèm bằng chứng) ─► người duy�
 
 **Khi nào không:** Việc chỉ đọc hoặc rủi ro thấp. Bắt người duyệt mọi thứ thì người sẽ bấm Duyệt mà không đọc, và guardrail mất tác dụng.
 
-## 9. Multi-agent: nhiều agent chuyên môn
+## 12. Multi-agent: nhiều agent chuyên môn
 
 **Là gì:** Nhiều agent, mỗi agent có hướng dẫn, tool và vai trò riêng, phối hợp với nhau. Có thể theo kiểu một agent điều phối gọi các agent khác, hoặc các agent chuyền việc cho nhau.
 
 **Giống với:** Một phòng ban: người lo kho, người lo chăm sóc khách, người lo kế toán. Mỗi người chỉ có quyền vào hệ thống của mình.
 
 **Ví dụ:** Agent chăm sóc khách nhận khiếu nại, cần kiểm tra tồn kho để đổi hàng thì hỏi agent kho; cần hoàn tiền thì chuyển yêu cầu cho agent kế toán (vẫn qua người duyệt).
+
+Hai cách phối hợp hay gặp:
+
+- **Supervisor:** một agent điều phối nhận yêu cầu, quyết định giao cho agent nào, nhận kết quả về và trả lời. Các agent con không nói chuyện trực tiếp với nhau.
+- **Handoff:** agent đang xử lý chuyển hẳn cuộc trò chuyện sang agent khác, như tổng đài chuyển máy. Agent nhận tiếp quản từ đó.
 
 **Khi nào dùng:** Các mảng việc thật sự khác nhau về tool và quyền, và một agent ôm hết thì quá nhiều tool khiến nó chọn sai. Tách agent cũng giúp tách quyền: agent chăm sóc khách không cần quyền vào hệ thống kế toán.
 
@@ -247,8 +347,11 @@ agent điều tra ─► đề xuất (kèm bằng chứng) ─► người duy�
 | Việc lớn, không biết trước chia mấy phần | Orchestrator-workers |
 | Có tiêu chí chấm rõ, cần chất lượng cao | Evaluator-optimizer |
 | Không biết trước cần làm gì | Vòng lặp tool |
+| Trả lời dựa trên tài liệu riêng của bạn | RAG |
 | Nhiều bước, nghĩ trước được | Plan-and-execute |
+| Trò chuyện nhiều lượt, khách quay lại | Memory |
+| Agent tiếp xúc với khách hoặc dữ liệu thật | Guardrails (luôn nên có) |
 | Có hành động không rút lại được | Human-in-the-loop (kết hợp với cái khác) |
 | Nhiều mảng việc, quyền khác nhau rõ rệt | Multi-agent |
 
-Các pattern này **ghép được với nhau**. Agent chăm sóc khách của shop thực tế là: **routing** ở đầu, luồng tra đơn dùng **vòng lặp tool** có giới hạn, luồng trả lời khiếu nại dùng **evaluator-optimizer**, và mọi hoàn tiền đi qua **human-in-the-loop**. Không có pattern nào là "tốt nhất". Chỉ có pattern hợp với từng phần của bài toán.
+Các pattern này **ghép được với nhau**. Agent chăm sóc khách của shop thực tế là: **guardrails** bọc ngoài, **routing** ở đầu, luồng hỏi chính sách dùng **RAG**, luồng tra đơn dùng **vòng lặp tool** có giới hạn, luồng trả lời khiếu nại dùng **evaluator-optimizer**, và mọi hoàn tiền đi qua **human-in-the-loop**. Không có pattern nào là "tốt nhất". Chỉ có pattern hợp với từng phần của bài toán.
