@@ -1,6 +1,6 @@
 ---
 title: "MCP là gì? Một AI agent gồm những gì và MCP nằm ở đâu"
-description: Giải thích MCP (Model Context Protocol) cho người chưa làm AI - bắt đầu từ việc một chatbot thì không làm được gì ngoài trả lời, tới việc một AI agent gồm những phần nào, và MCP là mảnh ghép nối agent với hệ thống thật. Đi qua một bài toán cụ thể: trợ lý tra đơn hàng cho một shop online.
+description: "Giải thích MCP (Model Context Protocol) cho người chưa làm AI - bắt đầu từ việc một chatbot thì không làm được gì ngoài trả lời, tới việc một AI agent gồm những phần nào, và MCP là mảnh ghép nối agent với hệ thống thật. Đi qua một bài toán cụ thể: trợ lý tra đơn hàng cho một shop online."
 pubDate: 2026-12-08
 tags: [ai, backend, architecture]
 draft: true
