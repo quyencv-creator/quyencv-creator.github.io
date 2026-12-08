@@ -3,7 +3,7 @@ title: "Model routing và fallback trong AI agent: chọn model theo từng bư�
 description: Không phải bước nào của agent cũng cần model mạnh nhất. Bài viết lấy ví dụ một agent hỗ trợ đơn hàng để giải thích cách chọn model theo từng bước, cách chuyển sang model dự phòng khi nhà cung cấp lỗi, và những chỗ dễ sai khi làm việc này - kèm code Go minh họa.
 pubDate: 2026-12-08
 tags: [ai, golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Bài toán
