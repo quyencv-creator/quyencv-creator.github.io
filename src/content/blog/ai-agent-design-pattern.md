@@ -10,6 +10,23 @@ Khi bắt đầu làm AI agent, rất dễ nghĩ rằng chỉ có một cách: �
 
 Bài này đi qua từng pattern, dùng chung một bối cảnh để dễ so sánh: **một shop online muốn dùng AI** để xử lý tin nhắn khách, viết mô tả sản phẩm và hỗ trợ đội vận hành. Nếu bạn chưa rõ một agent gồm những phần nào, đọc trước bài [MCP là gì? Một AI agent gồm những gì](/blog/mcp-la-gi-agent-ai-gom-nhung-gi/).
 
+## Danh sách các pattern
+
+| # | Pattern | Mức độ phổ biến | Độ phức tạp |
+|---|---|---|---|
+| 0 | Một lời gọi LLM có tool | ●●●●● Rất phổ biến | Thấp |
+| 1 | Prompt chaining | ●●●●○ Phổ biến | Thấp |
+| 2 | Routing | ●●●●○ Phổ biến | Thấp |
+| 3 | Parallelization | ●●●○○ Khá phổ biến | Trung bình |
+| 4 | Orchestrator-workers | ●●○○○ Ít hơn | Cao |
+| 5 | Evaluator-optimizer | ●●●○○ Khá phổ biến | Trung bình |
+| 6 | Vòng lặp tool (ReAct) | ●●●●○ Phổ biến | Trung bình |
+| 7 | Plan-and-execute | ●●○○○ Ít hơn | Cao |
+| 8 | Human-in-the-loop | ●●●●○ Phổ biến | Trung bình |
+| 9 | Multi-agent | ●●○○○ Ít, nhưng được nói tới nhiều | Rất cao |
+
+Mức độ phổ biến ở đây là đánh giá định tính, dựa trên những gì thường gặp trong các hệ thống đang chạy production, không phải số liệu từ một khảo sát. Một xu hướng khá rõ: **pattern càng đơn giản càng được dùng nhiều trên production**, còn những pattern phức tạp như multi-agent xuất hiện nhiều trong demo và bài viết hơn là trong hệ thống thật.
+
 Trước khi vào từng pattern, một nguyên tắc chung: **bắt đầu từ pattern đơn giản nhất làm được việc**. Mỗi bước lên pattern phức tạp hơn đổi lấy sự linh hoạt bằng chi phí, độ trễ và độ khó debug.
 
 ## 0. Một lời gọi LLM có tool
