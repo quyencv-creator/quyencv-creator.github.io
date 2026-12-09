@@ -243,73 +243,128 @@ AI client ─► MCP gateway (auth, tool registry, routing)
 
 ## Khi hệ thống có hàng trăm tool
 
-Khi số domain và số đội tăng lên, câu hỏi chuyển từ "đặt MCP ở đâu" sang "quản lý hàng trăm tool thế nào". Hai cực đều không ổn: dồn tất cả vào một MCP server lớn thì thành monolith, còn để mỗi đội tự dựng server rời rạc thì không ai kiểm soát được quyền, audit và chất lượng tool. Mô hình mình chọn là **federated**: logic phân tán theo domain, quản lý tập trung.
+Phần trên đủ cho bốn domain và vài chục tool. Để thấy vì sao quản lý tool trở thành một bài toán riêng, hãy đi theo hệ thống ecommerce này khi nó lớn lên.
 
-### Ai sở hữu gì
+Một năm sau, hệ thống có 7 domain: Order, Payment, Inventory, Shipping, Promotion, Customer, Seller. Mỗi đội đã quen với MCP, mỗi đội tự viết tool. Tổng cộng khoảng 140 tool. Có ba agent dùng chúng: agent chăm sóc khách, agent hỗ trợ seller, và một trợ lý nội bộ cho đội vận hành. Lúc đầu, cách đơn giản nhất là cho cả ba agent kết nối tới mọi MCP server. Dưới đây là những gì đã hỏng, và mỗi lần hỏng dẫn tới thay đổi gì.
 
+### Tình huống 1: khách nhờ hủy đơn, agent hủy giao dịch thanh toán
+
+Khách nhắn: "Hủy đơn A1029 giúp em, em đặt nhầm." Agent chăm sóc khách có trong tay cả `order.cancel` lẫn `payment.void_transaction`. Mô tả của hai tool nghe khá giống nhau: một cái "hủy đơn hàng", một cái "hủy giao dịch của đơn hàng". Agent chọn tool thứ hai. Tiền được hoàn cho khách, nhưng đơn vẫn ở trạng thái chờ giao và kho vẫn đóng gói.
+
+May là `payment.void_transaction` cần người duyệt, nên nhân viên thấy đề xuất lạ và từ chối. Nhưng câu hỏi đặt ra: **vì sao agent chăm sóc khách lại nhìn thấy một tool của đội Payment?**
+
+**Thay đổi: bộ tool theo agent.** Mỗi agent có một danh sách tool được phép, khai báo trong registry. Agent chăm sóc khách chỉ còn 12 tool: tra đơn, tra vận chuyển, tạo yêu cầu hủy đơn, tạo yêu cầu đổi trả, đọc chính sách. Không có tool nào của Payment hay Seller.
+
+```yaml
+toolsets:
+  customer-support:
+    - order.get
+    - order.request_cancel      # tạo đề xuất, không hủy trực tiếp
+    - shipping.get_tracking
+    - returns.request
+    - policy.search
+  seller-assistant:
+    - seller.*                  # mọi tool của domain seller
+    - order.list_by_seller
+    - inventory.get_stock
 ```
-           Agent / AI client
-                  │
-        ┌─────────▼──────────┐
-        │  MCP gateway       │  auth, policy, audit, rate limit,
-        │  + tool registry   │  chọn tool hiển thị cho từng agent
-        └──┬──────┬──────┬───┘
-           ▼      ▼      ▼
-     order-mcp  payment-mcp  inventory-mcp ...   ← mỗi đội domain sở hữu
-```
 
-- **Đội domain** sở hữu tool của domain mình: logic, mô tả, eval, on-call. Dùng cách 2 khi họ sở hữu codebase.
-- **Đội platform** sở hữu gateway và registry. Gateway không chứa logic nghiệp vụ.
+Ít tool hơn thì có ít cặp tool dễ nhầm hơn. Đây là thay đổi rẻ nhất mà có tác dụng lớn nhất.
 
-### Registry: mỗi tool có hồ sơ
+### Tình huống 2: trợ lý nội bộ chậm và đắt dù câu hỏi rất ngắn
 
-Tool không chỉ là một hàm, mà là một bản ghi có metadata:
+Trợ lý cho đội vận hành thì cần nhiều tool thật: hôm nay hỏi tồn kho, mai hỏi khuyến mãi, ngày kia hỏi trạng thái thanh toán. Không thể cắt xuống còn 12 tool như agent chăm sóc khách.
+
+Khi xem trace, đội thấy một câu hỏi rất ngắn như "Tồn kho áo SM-221 ở kho Thủ Đức còn bao nhiêu?" mà phần input đã gần 20 nghìn token. Gần như toàn bộ là mô tả và schema của 140 tool, mỗi tool trung bình khoảng 150 token. Mỗi câu hỏi đều trả tiền cho 140 mô tả tool, dù chỉ dùng tới một.
+
+**Thay đổi: chọn tool động.** Mô tả của mọi tool được đánh index. Trước mỗi lượt, hệ thống tìm những tool liên quan nhất với câu hỏi rồi chỉ đưa những tool đó cho model:
 
 ```go
-type ToolSpec struct {
-    Name        string   // "order.cancel" - có namespace theo domain
-    Owner       string   // "team-order"
-    Version     string
-    Status      string   // "stable", "beta", "deprecated"
-    Risk        string   // "read", "write", "write_needs_approval"
-    Scopes      []string // ["orders:write"]
-    Description string   // thứ LLM đọc để chọn tool
-    Backend     string   // địa chỉ MCP server của domain
+type ToolSelector interface {
+    // Trả về tối đa k tool liên quan nhất, chỉ trong phạm vi agent được phép.
+    Select(ctx context.Context, agent string, question string, k int) ([]ToolSpec, error)
 }
 ```
 
-- **Namespace** (`order.get`, `payment.get_status`) tránh trùng tên giữa các đội và cho biết ngay tool thuộc domain nào.
-- **`Risk`** để gateway áp chính sách tự động: tool `write_needs_approval` luôn đi qua luồng đề xuất và người duyệt, đội domain không cần tự nhớ.
-- **`Scopes`** để gateway kiểm tra quyền trước khi chuyển lời gọi đi.
+Với câu hỏi về tồn kho, selector trả về khoảng 8 tool: `inventory.get_stock`, `inventory.list_warehouses`, `inventory.get_reserved`, `order.list_pending_by_sku`... Model chọn trong 8 tool thay vì 140. Input giảm từ gần 20 nghìn token xuống còn khoảng 2 nghìn.
 
-### Không đưa mọi tool cho mọi agent
+Hai chi tiết quan trọng:
 
-Đây là điểm quan trọng nhất. LLM nhận càng nhiều tool càng dễ chọn sai, và mô tả của hàng trăm tool chiếm phần lớn context trước khi agent kịp làm gì. Ba cách, thường dùng kết hợp:
+- **Selector chỉ tìm trong bộ tool của agent.** Chọn tool động không thay thế phân quyền. Nó chỉ thu hẹp thêm bên trong phạm vi đã được phép.
+- **Luôn kèm vài tool nền.** Ví dụ `policy.search` và `handoff_to_human` lúc nào cũng có mặt, để agent luôn có đường lui khi selector tìm sai.
 
-1. **Bộ tool theo agent hoặc vai trò.** Agent chăm sóc khách chỉ thấy khoảng 10 tool về đơn hàng và đổi trả. Agent trực sự cố thấy bộ tool đọc metric, log, deploy. Cấu hình trong registry.
-2. **Chọn tool động.** Agent đa năng không nhận cả danh sách. Trước mỗi lượt, hệ thống tìm vài chục tool liên quan nhất với câu hỏi, dựa trên mô tả tool (bằng embedding hoặc từ khóa), rồi chỉ đưa những tool đó vào context.
-3. **Phân cấp.** Agent điều phối chỉ thấy các domain agent. Mỗi domain agent chỉ thấy tool của domain mình. Đây là pattern supervisor trong bài [Các design pattern cho AI agent](/blog/ai-agent-design-pattern/).
+### Tình huống 3: hai tool `get_order` trả về hai kết quả khác nhau
 
-### Phân quyền: tập trung nhưng hai lớp
+Đội Order có tool `get_order`. Đội chăm sóc khách, cần thêm thông tin vận chuyển, viết thêm một tool cũng tên `get_order` trong MCP server của họ, gộp đơn hàng với tracking. Trợ lý nội bộ kết nối cả hai server. Có lúc nó gọi tool này, có lúc gọi tool kia. Cùng một đơn, lúc thì có thông tin vận chuyển, lúc thì không. Người dùng tưởng dữ liệu bị lỗi.
 
-- Gateway xác thực người dùng một lần, rồi chuyển **danh tính thật** xuống MCP server của domain bằng token exchange. Không dùng một service account chung cho AI.
-- Chính sách chung viết thành code ở gateway (ví dụ OPA): "Payment chỉ mở tool đọc", "tool ghi cần người duyệt".
-- Service layer của domain **vẫn tự kiểm tra quyền**, như phần phân quyền ở trên. Gateway là lớp thứ nhất, không phải lớp duy nhất.
+**Thay đổi: namespace và đội sở hữu bắt buộc trong registry.** Mỗi tool có tên dạng `domain.action`, và mỗi domain chỉ một đội được đăng ký tool:
 
-### Chất lượng và vòng đời của tool
+```go
+type ToolSpec struct {
+    Name        string   // "order.get" - registry từ chối tên không có namespace
+    Owner       string   // "team-order" - chỉ team-order được đăng ký tool order.*
+    Version     string
+    Status      string   // "stable", "beta", "deprecated"
+    Risk        string   // "read", "write", "write_needs_approval"
+    Scopes      []string
+    Description string
+    Backend     string
+}
+```
 
-- **Contract test** cho schema từng tool: đổi tham số mà không tăng version thì CI báo lỗi.
-- **Eval theo từng tool**: với bộ câu hỏi mẫu, model có chọn đúng tool và truyền đúng tham số không. Mô tả tool là thứ LLM đọc, nên sửa mô tả cũng phải chạy lại eval như sửa code. Cách dựng eval ở bài [Eval và tracing cho AI agent](/blog/eval-va-tracing-ai-agent/).
-- **Deprecation có lịch**: tool cũ được đánh dấu, gateway ghi lại agent nào còn gọi, hết hạn mới gỡ.
-- **Metric theo từng tool**: số lần gọi, tỉ lệ lỗi, độ trễ, tỉ lệ bị chọn sai. Tool không ai gọi sau vài tháng thì xóa. Ít tool hơn thì agent chọn đúng hơn.
+Tool gộp của đội chăm sóc khách được đổi thành `support.get_order_overview`, mô tả rõ là gộp đơn hàng và vận chuyển. Không còn hai tool trùng tên. Trường `Owner` còn trả lời được một câu hỏi khác: lúc 2 giờ sáng, khi `support.get_order_overview` lỗi liên tục, cần gọi ai dậy.
 
-### Làm theo từng giai đoạn
+### Tình huống 4: một tool ghi lọt qua mà không cần duyệt
 
-- **Vài chục tool, một hai đội**: một gateway đơn giản cùng bộ tool theo agent là đủ.
-- **Nhiều đội cùng viết tool**: thêm registry có metadata, namespace, contract test.
-- **Agent đa năng cần hàng trăm tool**: thêm chọn tool động hoặc phân cấp.
+Đội Inventory thêm tool `inventory.adjust_stock` để seller nhờ trợ lý điều chỉnh tồn kho. Người viết tool quên đánh dấu đây là tool ghi. Nó lên production như một tool bình thường, agent gọi được mà không cần ai duyệt. Phải một tuần sau, khi đối soát kho thấy chênh lệch, đội mới phát hiện.
 
-Các mốc trên là kinh nghiệm thường gặp, không phải ngưỡng cứng. Model mới chịu được nhiều tool hơn model cũ, nên ngưỡng thật của hệ thống bạn cần đo bằng eval.
+**Thay đổi: mức rủi ro là trường bắt buộc, và gateway áp chính sách theo trường đó.**
+
+- Registry từ chối đăng ký tool thiếu `Risk`.
+- Tool có `Risk: write_needs_approval` thì gateway tự chuyển mọi lời gọi thành đề xuất chờ duyệt. Đội domain không phải tự viết luồng duyệt, và cũng không thể quên.
+- CI của mỗi đội có một kiểm tra đơn giản: tool có tên chứa `create`, `update`, `delete`, `adjust`, `cancel` mà khai báo `Risk: read` thì báo lỗi, buộc người review xác nhận.
+
+### Tình huống 5: đổi tên tham số, agent âm thầm sai suốt hai tuần
+
+Đội Order dọn code, đổi tham số của `order.get` từ `order_id` thành `id`. Code của đội chạy test vẫn xanh. Nhưng prompt của agent chăm sóc khách có ví dụ dùng `order_id`, và model tiếp tục gọi tool với tham số cũ. Tool trả lỗi, agent xin lỗi khách rồi chuyển cho nhân viên. Tỉ lệ chuyển người tăng dần trong hai tuần, mà không ai nối được nó với một commit đổi tên tham số.
+
+**Thay đổi: schema của tool là một hợp đồng.**
+
+- **Contract test**: đổi schema mà không tăng version chính thì CI báo lỗi. Muốn đổi thì thêm version mới, giữ version cũ chạy song song một thời gian.
+- **Eval chọn tool chạy khi tool thay đổi**: bộ câu hỏi mẫu kiểm tra model có chọn đúng tool và truyền đúng tham số không. Sửa mô tả hay schema tool đều phải chạy lại, giống sửa code. Cách dựng eval ở bài [Eval và tracing cho AI agent](/blog/eval-va-tracing-ai-agent/).
+- **Metric theo từng tool trên gateway**: tỉ lệ lỗi tham số của `order.get` tăng vọt ngay sau một lần deploy là thứ cảnh báo bắt được trong vài phút, không phải hai tuần.
+
+### Tình huống 6: 140 tool, nhưng một phần ba gần như không ai gọi
+
+Khi gateway đã ghi metric cho từng tool, đội platform xem lại sau ba tháng. Khoảng 40 tool gần như không được gọi lần nào: tool viết thử rồi bỏ, tool trùng chức năng, tool cho một tính năng đã gỡ. Chúng vẫn nằm trong index của selector, vẫn có thể được chọn nhầm.
+
+**Thay đổi: tool có vòng đời.** Tool không được gọi trong 60 ngày được đánh dấu `deprecated`. Gateway ghi lại agent nào còn gọi tool deprecated. Sau 30 ngày không ai gọi thì gỡ. Sau đợt dọn dẹp, eval chọn tool của trợ lý nội bộ tốt lên rõ rệt, chỉ vì có ít ứng viên gây nhiễu hơn.
+
+### Kiến trúc sau sáu lần hỏng
+
+```
+     Agent CSKH      Agent seller      Trợ lý nội bộ
+          │               │                  │
+          └───────────────┼──────────────────┘
+                          ▼
+   ┌────────────────── MCP gateway ──────────────────┐
+   │ xác thực người dùng, token exchange             │
+   │ bộ tool theo agent          (tình huống 1)      │
+   │ chọn tool động              (tình huống 2)      │
+   │ áp chính sách theo Risk     (tình huống 4)      │
+   │ metric và audit từng tool   (tình huống 5, 6)   │
+   └───────┬──────────────┬──────────────┬───────────┘
+           ▼              ▼              ▼
+       order-mcp     inventory-mcp    payment-mcp ...
+       (team-order)  (team-inventory) (team-payment)
+           ▲
+   Registry: namespace, owner, risk, version, schema
+   (tình huống 3, 4, 5)
+```
+
+Logic của tool vẫn nằm ở từng domain, do đội sở hữu domain quản lý. Gateway và registry không chứa logic nghiệp vụ nào, chỉ giữ những thứ mà nếu để mỗi đội tự làm thì sẽ có đội quên: ai được thấy tool nào, tool nào cần duyệt, tool nào đã đổi hợp đồng, tool nào không còn ai dùng.
+
+Không cần làm hết từ đầu. Với vài chục tool và một hai đội, bộ tool theo agent cộng với namespace là đủ. Registry có `Risk` và contract test nên có ngay khi đội thứ hai bắt đầu viết tool. Chọn tool động chỉ cần khi có một agent thật sự phải chạm tới hàng trăm tool.
 
 ## So sánh
 
