@@ -241,6 +241,76 @@ AI client ─► MCP gateway (auth, tool registry, routing)
                └─► shipping API   (cách 3, gọi API hiện có)
 ```
 
+## Khi hệ thống có hàng trăm tool
+
+Khi số domain và số đội tăng lên, câu hỏi chuyển từ "đặt MCP ở đâu" sang "quản lý hàng trăm tool thế nào". Hai cực đều không ổn: dồn tất cả vào một MCP server lớn thì thành monolith, còn để mỗi đội tự dựng server rời rạc thì không ai kiểm soát được quyền, audit và chất lượng tool. Mô hình mình chọn là **federated**: logic phân tán theo domain, quản lý tập trung.
+
+### Ai sở hữu gì
+
+```
+           Agent / AI client
+                  │
+        ┌─────────▼──────────┐
+        │  MCP gateway       │  auth, policy, audit, rate limit,
+        │  + tool registry   │  chọn tool hiển thị cho từng agent
+        └──┬──────┬──────┬───┘
+           ▼      ▼      ▼
+     order-mcp  payment-mcp  inventory-mcp ...   ← mỗi đội domain sở hữu
+```
+
+- **Đội domain** sở hữu tool của domain mình: logic, mô tả, eval, on-call. Dùng cách 2 khi họ sở hữu codebase.
+- **Đội platform** sở hữu gateway và registry. Gateway không chứa logic nghiệp vụ.
+
+### Registry: mỗi tool có hồ sơ
+
+Tool không chỉ là một hàm, mà là một bản ghi có metadata:
+
+```go
+type ToolSpec struct {
+    Name        string   // "order.cancel" - có namespace theo domain
+    Owner       string   // "team-order"
+    Version     string
+    Status      string   // "stable", "beta", "deprecated"
+    Risk        string   // "read", "write", "write_needs_approval"
+    Scopes      []string // ["orders:write"]
+    Description string   // thứ LLM đọc để chọn tool
+    Backend     string   // địa chỉ MCP server của domain
+}
+```
+
+- **Namespace** (`order.get`, `payment.get_status`) tránh trùng tên giữa các đội và cho biết ngay tool thuộc domain nào.
+- **`Risk`** để gateway áp chính sách tự động: tool `write_needs_approval` luôn đi qua luồng đề xuất và người duyệt, đội domain không cần tự nhớ.
+- **`Scopes`** để gateway kiểm tra quyền trước khi chuyển lời gọi đi.
+
+### Không đưa mọi tool cho mọi agent
+
+Đây là điểm quan trọng nhất. LLM nhận càng nhiều tool càng dễ chọn sai, và mô tả của hàng trăm tool chiếm phần lớn context trước khi agent kịp làm gì. Ba cách, thường dùng kết hợp:
+
+1. **Bộ tool theo agent hoặc vai trò.** Agent chăm sóc khách chỉ thấy khoảng 10 tool về đơn hàng và đổi trả. Agent trực sự cố thấy bộ tool đọc metric, log, deploy. Cấu hình trong registry.
+2. **Chọn tool động.** Agent đa năng không nhận cả danh sách. Trước mỗi lượt, hệ thống tìm vài chục tool liên quan nhất với câu hỏi, dựa trên mô tả tool (bằng embedding hoặc từ khóa), rồi chỉ đưa những tool đó vào context.
+3. **Phân cấp.** Agent điều phối chỉ thấy các domain agent. Mỗi domain agent chỉ thấy tool của domain mình. Đây là pattern supervisor trong bài [Các design pattern cho AI agent](/blog/ai-agent-design-pattern/).
+
+### Phân quyền: tập trung nhưng hai lớp
+
+- Gateway xác thực người dùng một lần, rồi chuyển **danh tính thật** xuống MCP server của domain bằng token exchange. Không dùng một service account chung cho AI.
+- Chính sách chung viết thành code ở gateway (ví dụ OPA): "Payment chỉ mở tool đọc", "tool ghi cần người duyệt".
+- Service layer của domain **vẫn tự kiểm tra quyền**, như phần phân quyền ở trên. Gateway là lớp thứ nhất, không phải lớp duy nhất.
+
+### Chất lượng và vòng đời của tool
+
+- **Contract test** cho schema từng tool: đổi tham số mà không tăng version thì CI báo lỗi.
+- **Eval theo từng tool**: với bộ câu hỏi mẫu, model có chọn đúng tool và truyền đúng tham số không. Mô tả tool là thứ LLM đọc, nên sửa mô tả cũng phải chạy lại eval như sửa code. Cách dựng eval ở bài [Eval và tracing cho AI agent](/blog/eval-va-tracing-ai-agent/).
+- **Deprecation có lịch**: tool cũ được đánh dấu, gateway ghi lại agent nào còn gọi, hết hạn mới gỡ.
+- **Metric theo từng tool**: số lần gọi, tỉ lệ lỗi, độ trễ, tỉ lệ bị chọn sai. Tool không ai gọi sau vài tháng thì xóa. Ít tool hơn thì agent chọn đúng hơn.
+
+### Làm theo từng giai đoạn
+
+- **Vài chục tool, một hai đội**: một gateway đơn giản cùng bộ tool theo agent là đủ.
+- **Nhiều đội cùng viết tool**: thêm registry có metadata, namespace, contract test.
+- **Agent đa năng cần hàng trăm tool**: thêm chọn tool động hoặc phân cấp.
+
+Các mốc trên là kinh nghiệm thường gặp, không phải ngưỡng cứng. Model mới chịu được nhiều tool hơn model cũ, nên ngưỡng thật của hệ thống bạn cần đo bằng eval.
+
 ## So sánh
 
 | Tiêu chí | Nhúng trong service | Tách deployment, chung code | Gateway gọi API |
