@@ -3,7 +3,7 @@ title: "MCP server đặt ở đâu: gọi API nội bộ, nhúng vào service, 
 description: "MCP server có bắt buộc phải gọi HTTP API của service nội bộ không? Có nên viết riêng API cho MCP? Sao không nhúng MCP vào chính service đang chạy? Bài viết phân tích ba cách đặt MCP trong một hệ thống ecommerce Go, chỗ dễ sai nhất của mỗi cách - đặc biệt là phân quyền - và cách chọn theo từng domain."
 pubDate: 2026-12-09
 tags: [ai, golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 Ở bài [MCP server bằng Go cho hệ thống nội bộ](/blog/mcp-server-golang-he-thong-noi-bo/), mình vẽ MCP server như một lớp mỏng đứng trước API nội bộ: nhận lời gọi tool, gọi sang order service qua HTTP, trả kết quả. Sau bài đó, câu hỏi mình nhận nhiều nhất là:
