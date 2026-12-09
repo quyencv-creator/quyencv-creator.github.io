@@ -3,7 +3,7 @@ title: "UUIDv7 hay UUIDv4: khi nào dùng loại nào, vì sao, và đánh đổ
 description: "UUIDv4 ngẫu nhiên hoàn toàn, UUIDv7 bắt đầu bằng timestamp nên tăng dần theo thời gian. Khác biệt nhỏ đó quyết định index database phình to hay gọn, insert nhanh hay chậm, và ID có làm lộ thông tin hay không. Bài viết giải thích cấu trúc hai loại, vì sao chúng ảnh hưởng tới B-tree, các đánh đổi, và lựa chọn cho từng bài toán thực tế - kèm code Go và Ruby."
 pubDate: 2026-12-09
 tags: [golang, ruby, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Vì sao lại phải chọn
