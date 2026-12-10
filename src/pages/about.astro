@@ -131,16 +131,16 @@ const picks = [
 
 <style>
   .ab-hero { display: flex; gap: 1.5rem; align-items: flex-start; margin: 1rem 0 2.5rem; padding: 1.75rem;
-    border: 1px solid var(--border); border-radius: 18px;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--bg)), var(--bg) 65%); }
+    border: 1px solid var(--border); border-radius: 3px;
+    background: var(--surface); }
   .ab-avatar { flex: none; width: 88px; height: 88px; border-radius: 50%; border: 3px solid var(--bg);
     box-shadow: 0 0 0 2px var(--accent); background: var(--code); }
   .ab-kicker { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
   .ab-hero h1 { margin: .3rem 0 .6rem; }
   .ab-lead { margin: 0; max-width: 40rem; line-height: 1.7; }
   .ab-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.2rem; }
-  .ab-btn { display: inline-flex; align-items: center; gap: .5rem; padding: .55rem 1rem; border-radius: 10px;
-    border: 1px solid var(--border); color: var(--fg); font-weight: 600; font-size: .92rem; background: var(--bg); }
+  .ab-btn { display: inline-flex; align-items: center; gap: .5rem; padding: .55rem 1rem; border-radius: 3px;
+    border: 1px solid var(--border); color: var(--fg); font-weight: 600; font-size: .92rem; background: var(--surface); }
   .ab-btn:hover { text-decoration: none; border-color: var(--accent); color: var(--accent); }
   .ab-btn-primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
   .ab-btn-primary:hover { background: var(--accent-bg); border-color: var(--accent-bg); color: #fff; }
@@ -148,11 +148,11 @@ const picks = [
   .ab-h2 { margin: 2.25rem 0 1rem; }
   .ab-stacks { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
   .ab-card { position: relative; display: flex; flex-direction: column; gap: .4rem; padding: 1.25rem 1.25rem 1.1rem;
-    border: 1px solid var(--border); border-radius: 14px; color: var(--fg); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 3px; color: var(--fg); background: var(--surface);
     transition: border-color .15s, transform .15s; }
   .ab-card:hover { text-decoration: none; transform: translateY(-2px); border-color: var(--c); }
   .ab-golang { --c: #00add8; } .ab-ruby { --c: #cc342d; } .ab-ai { --c: #7c3aed; }
-  .ab-mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 10px;
+  .ab-mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 3px;
     background: var(--c); color: #fff; font-weight: 800; font-size: .9rem; }
   .ab-card h3 { margin: .4rem 0 0; font-size: 1.1rem; }
   .ab-exp { align-self: flex-start; padding: .12rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 40%, var(--bg)); }
@@ -161,7 +161,7 @@ const picks = [
 
   .ab-projects { display: grid; gap: 1rem; }
   .ab-project-py { border-left-color: #3776ab !important; }
-  .ab-project { padding: 1.4rem 1.5rem; border: 1px solid var(--border); border-left: 4px solid #7c3aed; border-radius: 14px; background: var(--bg); }
+  .ab-project { padding: 1.4rem 1.5rem; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 3px; background: var(--surface); }
   .ab-project-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
   .ab-project h3 { margin: 0; font-size: 1.15rem; }
   .ab-project h3 code { font-size: 1.05rem; background: none; padding: 0; }
