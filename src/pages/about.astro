@@ -6,6 +6,9 @@ const GITHUB = 'https://github.com/quyencv-creator';
 const posts = await getPosts();
 const count = (tag: string) => posts.filter((p) => p.data.tags.includes(tag)).length;
 
+// Tạm ẩn mục "Những việc mình đã làm": đổi thành true để hiện lại.
+const SHOW_CASES = false;
+
 const cases = [
   {
     title: 'Nâng cấp Rails 4 lên Rails 6',
@@ -93,6 +96,7 @@ const picks = [
     ))}
   </div>
 
+  {SHOW_CASES && (<>
   <h2 class="ab-h2">Những việc mình đã làm</h2>
   <div class="ab-cases">
     {cases.map((c) => (
@@ -108,6 +112,7 @@ const picks = [
       </article>
     ))}
   </div>
+  </>)}
 
   <h2 class="ab-h2">Side project đang làm</h2>
   <div class="ab-projects">
