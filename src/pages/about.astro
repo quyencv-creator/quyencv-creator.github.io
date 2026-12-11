@@ -114,6 +114,30 @@ const picks = [
         <a href={url('/blog/he-sinh-thai-python-ai-llm-rag/')}>Hệ sinh thái Python cho AI, LLM, RAG</a>
       </p>
     </article>
+    <article class="ab-project ab-project-sb">
+      <div class="ab-project-head">
+        <h3><code>switchboard-harness</code></h3>
+        <span class="ab-status">Đang phát triển</span>
+      </div>
+      <p>
+        Trợ lý tìm kiếm tài liệu nội bộ cho nhân viên công ty: hỏi bằng câu tự nhiên để tra thông tin dự án cũ,
+        so sánh các dự án với nhau, hoặc so sánh các phương án kỹ thuật đã từng được đề xuất, kèm trích dẫn tới đúng
+        tài liệu gốc.
+      </p>
+      <p>
+        Hệ thống chia làm hai phần: <strong>Go</strong> làm API gateway, lo xác thực, phân quyền theo phòng ban,
+        rate limit, và điều phối request; <strong>Python</strong> lo phần RAG, gồm đọc và cắt tài liệu, tạo embedding,
+        tìm kiếm và sinh câu trả lời. Mỗi người chỉ tìm được trong những tài liệu mình có quyền xem.
+      </p>
+      <ul class="ab-tags">
+        {['Go', 'API gateway', 'Python', 'RAG', 'Embedding', 'Hybrid search'].map((t) => <li>{t}</li>)}
+      </ul>
+      <p class="ab-project-links">
+        Ghi chép liên quan:
+        <a href={url('/blog/he-sinh-thai-python-ai-llm-rag/')}>Hệ sinh thái Python cho AI, LLM, RAG</a> ·
+        <a href={url('/blog/mcp-server-dat-o-dau-trong-he-thong/')}>MCP server đặt ở đâu trong hệ thống</a>
+      </p>
+    </article>
   </div>
 
   <h2 class="ab-h2">Về blog này</h2>
@@ -161,6 +185,7 @@ const picks = [
 
   .ab-projects { display: grid; gap: 1rem; }
   .ab-project-py { border-left-color: #3776ab !important; }
+  .ab-project-sb { border-left-color: #00add8 !important; }
   .ab-project { padding: 1.4rem 1.5rem; border: 1px solid var(--border); border-left: 4px solid #7c3aed; border-radius: 14px; background: var(--bg); }
   .ab-project-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
   .ab-project h3 { margin: 0; font-size: 1.15rem; }
