@@ -6,6 +6,36 @@ const GITHUB = 'https://github.com/quyencv-creator';
 const posts = await getPosts();
 const count = (tag: string) => posts.filter((p) => p.data.tags.includes(tag)).length;
 
+const cases = [
+  {
+    title: 'Nâng cấp Rails 4 lên Rails 6',
+    problem: 'Codebase lâu năm kẹt ở Rails 4: hết bản vá bảo mật, nhiều gem không còn cập nhật được, mỗi lần thêm thư viện mới đều vướng phiên bản.',
+    cause: 'Nhảy thẳng lên Rails 6 sẽ đổi quá nhiều thứ cùng lúc, lỗi xuất hiện thì không biết do bước nào.',
+    fix: 'Nâng từng bậc 4.2 → 5.0 → 5.2 → 6.0. Trước mỗi bậc, dọn hết cảnh báo deprecation, cập nhật hoặc thay gem không tương thích, bổ sung test cho các luồng chính, rồi mới release bậc đó lên production.',
+    result: 'Hệ thống lên Rails 6 theo từng release nhỏ, có thể rollback ở mỗi bậc, không phải dừng phát triển tính năng trong thời gian nâng cấp.',
+    links: [{ href: '/blog/solid-principles-rails/', label: 'SOLID trong Rails' }],
+  },
+  {
+    title: 'RAM container Sidekiq tăng liên tục, không giải phóng',
+    problem: 'Bộ nhớ của worker Sidekiq tăng dần theo thời gian chạy, không bao giờ giảm, cho tới khi container bị OOM kill và job đang chạy dở bị gián đoạn.',
+    cause: 'Hai nguyên nhân cộng lại: bộ cấp phát bộ nhớ mặc định của glibc phân mảnh nặng khi Sidekiq chạy nhiều thread, và một số job nạp cả tập bản ghi lớn vào bộ nhớ thay vì xử lý theo lô.',
+    fix: 'Chuyển Ruby sang jemalloc, sửa các job nặng sang xử lý theo lô bằng find_each, tách job tốn bộ nhớ ra queue riêng với concurrency thấp hơn, và theo dõi RSS của từng container.',
+    result: 'Bộ nhớ đi ngang thay vì tăng mãi, hết tình trạng OOM kill định kỳ.',
+    links: [{ href: '/blog/scaling-sidekiq-high-volume/', label: 'Scale Sidekiq ở lưu lượng lớn' }],
+  },
+  {
+    title: 'API cart chậm vì logic promotion',
+    problem: 'API giỏ hàng chậm thấy rõ, càng chậm khi giỏ có nhiều sản phẩm hoặc khi đang chạy nhiều chương trình khuyến mãi cùng lúc.',
+    cause: 'Mỗi request tính lại toàn bộ rule khuyến mãi cho từng sản phẩm, mỗi rule lại truy vấn database riêng: số query tăng theo số sản phẩm nhân số rule.',
+    fix: 'Nạp trước các rule đang hiệu lực trong một lần truy vấn, lọc nhanh những rule có thể áp dụng cho giỏ trước khi tính chi tiết, cache danh sách rule theo thời gian hiệu lực, và đo lại bằng load test.',
+    result: 'Thời gian phản hồi của API cart không còn tăng theo số sản phẩm và số chương trình khuyến mãi.',
+    links: [
+      { href: '/blog/should-you-cache-business-calculations/', label: 'Có nên cache tính toán nghiệp vụ' },
+      { href: '/blog/k6-load-test-rails-api/', label: 'Load test Rails API bằng k6' },
+    ],
+  },
+];
+
 const stacks = [
   {
     tag: 'golang', name: 'Golang', mark: 'Go', exp: '2 năm kinh nghiệm',
@@ -60,6 +90,22 @@ const picks = [
         <p>{s.text}</p>
         <span class="ab-count">{count(s.tag)} bài viết →</span>
       </a>
+    ))}
+  </div>
+
+  <h2 class="ab-h2">Những việc mình đã làm</h2>
+  <div class="ab-cases">
+    {cases.map((c) => (
+      <article class="ab-case">
+        <h3>{c.title}</h3>
+        <dl>
+          <dt>Vấn đề</dt><dd>{c.problem}</dd>
+          <dt>Nguyên nhân</dt><dd>{c.cause}</dd>
+          <dt>Cách xử lý</dt><dd>{c.fix}</dd>
+          <dt>Kết quả</dt><dd>{c.result}</dd>
+        </dl>
+        <p class="ab-project-links">Liên quan: {c.links.map((l, i) => (<>{i > 0 && ' · '}<a href={url(l.href)}>{l.label}</a></>))}</p>
+      </article>
     ))}
   </div>
 
@@ -183,6 +229,13 @@ const picks = [
   .ab-card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.6; flex: 1; }
   .ab-count { margin-top: .4rem; font-size: .85rem; font-weight: 600; color: var(--c); }
 
+  .ab-cases { display: grid; gap: 1rem; }
+  .ab-case { padding: 1.3rem 1.5rem; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+  .ab-case h3 { margin: 0 0 .6rem; font-size: 1.08rem; }
+  .ab-case dl { display: grid; grid-template-columns: 7.5rem 1fr; gap: .45rem 1rem; margin: 0; }
+  .ab-case dt { color: var(--accent); font-weight: 600; font-size: .85rem; padding-top: .1rem; }
+  .ab-case dd { margin: 0; line-height: 1.65; font-size: .95rem; }
+  @media (max-width: 560px) { .ab-case dl { grid-template-columns: 1fr; gap: .15rem; } .ab-case dd { margin-bottom: .5rem; } }
   .ab-projects { display: grid; gap: 1rem; }
   .ab-project-py { border-left-color: #3776ab !important; }
   .ab-project-sb { border-left-color: #00add8 !important; }
