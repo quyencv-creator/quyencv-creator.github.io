@@ -3,7 +3,7 @@ title: "SQLite: database tưởng chỉ để chơi, nhưng bạn đang dùng n�
 description: "SQLite thường bị xem là database cho bài tập hay prototype. Thực tế nó có trong điện thoại, trình duyệt, ứng dụng nhắn tin, máy tính, ô tô, và giờ cả production của Rails 8. Bài viết giải thích SQLite khác Postgres ở đâu, vì sao nó có mặt ở khắp nơi, những chỗ backend developer dùng được nó, cấu hình cần bật, và giới hạn cần biết - kèm ví dụ Go."
 pubDate: 2026-12-15
 tags: [golang, ruby, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Database mà ai cũng xem thường
