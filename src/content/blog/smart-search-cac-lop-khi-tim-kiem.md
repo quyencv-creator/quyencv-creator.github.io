@@ -3,7 +3,7 @@ title: "Smart search: các lớp phía sau một ô tìm kiếm"
 description: "Một ô tìm kiếm 'thông minh' không phải là một thuật toán, mà là nhiều lớp xếp chồng: hiểu câu hỏi, lấy ứng viên bằng từ khóa và vector, gộp kết quả, xếp hạng lại theo nghiệp vụ, trình bày, và học từ hành vi người dùng. Bài viết đi qua từng lớp với một ví dụ tìm sản phẩm của shop thời trang, lý do tồn tại của mỗi lớp, và phác thảo bằng Go."
 pubDate: 2026-12-15
 tags: [ai, golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Bài toán

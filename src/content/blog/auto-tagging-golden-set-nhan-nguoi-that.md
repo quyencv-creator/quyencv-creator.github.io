@@ -3,7 +3,7 @@ title: "Auto tagging bằng AI: vì sao vẫn cần người thật dán nhãn, 
 description: "Phân loại 1 triệu bài báo vào 50 tag bằng phễu 3 tầng: từ khóa, vector embedding, rồi LLM cho ca khó. Rẻ và nhanh, nhưng mỗi tầng đều dựa trên một con số kiểu 'độ tin cậy 100%' hay 'ngưỡng 0.85'. Bài viết giải thích vì sao những con số đó chỉ đáng tin khi có một bộ golden set do người thật dán nhãn, vì sao khoảng 1.000 mẫu là đủ, cách xây bộ nhãn, và golden set quyết định những gì trong pipeline - kèm phác thảo bằng Go."
 pubDate: 2026-12-15
 tags: [ai, golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Bài toán: 1 triệu bài báo, 50 tag

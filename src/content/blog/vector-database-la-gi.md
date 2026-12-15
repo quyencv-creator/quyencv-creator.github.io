@@ -3,7 +3,7 @@ title: "Vector database là gì? Giải thích từ con số tới index, kèm v
 description: "Vector database lưu và tìm dữ liệu theo ý nghĩa thay vì theo từ khóa. Bài viết giải thích từ đầu: embedding là gì, vì sao 'gần nhau' lại nghĩa là 'giống nhau', vì sao database thường không làm được việc này nhanh, các loại index như HNSW và IVF hoạt động thế nào, và khi nào nên dùng pgvector thay vì một vector database riêng - với ví dụ một shop online tìm câu hỏi thường gặp."
 pubDate: 2026-12-15
 tags: [ai, python, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Bài toán: khách hỏi một kiểu, tài liệu viết một kiểu
