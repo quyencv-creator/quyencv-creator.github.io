@@ -121,42 +121,153 @@ Ngoài lưu vector và index ANN, một vector database dùng được trên pro
 - **Thêm, sửa, xóa** vector mà không phải xây lại cả index.
 - **Scale**: chia dữ liệu ra nhiều máy khi vượt quá một máy.
 
-## Ví dụ cụ thể với pgvector
+## Ví dụ trọn vẹn: trợ lý trả lời chính sách của shop
 
-Nếu đã dùng Postgres, cách nhanh nhất để thử là extension **pgvector**. Nó thêm kiểu dữ liệu `vector` và index HNSW, IVFFlat ngay trong Postgres.
+Phần trên là lý thuyết. Phần này đi qua một ví dụ cụ thể từ đầu tới cuối: shop muốn ô chat trên web tự trả lời câu hỏi về chính sách đổi trả, giao hàng, thanh toán, bảo hành, dựa trên tài liệu chính sách nội bộ khoảng 40 trang.
+
+Ví dụ dùng **pgvector**, extension thêm kiểu dữ liệu vector và index HNSW vào Postgres. Cách tổ chức dữ liệu tương tự với Qdrant, Milvus hay các vector database khác, chỉ khác cú pháp.
+
+### Bước 1: cắt tài liệu thành các đoạn
+
+Không lưu cả 40 trang thành một vector. Một vector cho 40 trang chỉ còn giữ được ý chung kiểu "tài liệu về chính sách shop", mất hết chi tiết. Tài liệu được cắt theo mục, mỗi đoạn vài trăm từ, đủ để tự đứng một mình:
+
+```
+Tài liệu "Chính sách bán hàng v3.2"
+├── Mục 2.1  Điều kiện đổi trả              → đoạn #101
+├── Mục 2.2  Hàng đã qua sử dụng            → đoạn #102
+├── Mục 2.3  Thời hạn hoàn tiền              → đoạn #103
+├── Mục 3.1  Phí giao hàng nội thành         → đoạn #201
+├── Mục 3.2  Giao hàng tỉnh                  → đoạn #202
+└── ...
+```
+
+### Bước 2: mỗi đoạn lưu những gì
+
+Mỗi đoạn là một dòng trong bảng, gồm ba phần: **nội dung**, **vector**, và **metadata**.
 
 ```sql
 CREATE EXTENSION vector;
 
-CREATE TABLE faqs (
-    id        bigserial PRIMARY KEY,
-    section   text,               -- metadata để lọc: 'doi_tra', 'giao_hang'...
-    question  text,
-    answer    text,
-    embedding vector(768)         -- số chiều phải khớp với mô hình embedding
+CREATE TABLE policy_chunks (
+    id              bigserial PRIMARY KEY,
+
+    -- Nội dung: thứ sẽ đưa cho người đọc hoặc cho LLM
+    content         text NOT NULL,
+    title           text,                    -- "2.2 Hàng đã qua sử dụng"
+
+    -- Vector: thứ dùng để tìm
+    embedding       vector(768) NOT NULL,    -- số chiều phải khớp mô hình embedding
+
+    -- Metadata: thứ dùng để lọc, trích dẫn, và vận hành
+    doc_id          text NOT NULL,           -- "chinh-sach-ban-hang"
+    doc_version     text NOT NULL,           -- "v3.2"
+    section         text NOT NULL,           -- 'doi_tra', 'giao_hang', 'thanh_toan', 'bao_hanh'
+    audience        text NOT NULL,           -- 'public' hoặc 'internal'
+    language        text NOT NULL,           -- 'vi', 'en'
+    source_url      text,                    -- link tới mục gốc để trích dẫn
+    effective_from  date,                    -- chính sách áp dụng từ ngày nào
+    effective_to    date,                    -- NULL nếu đang hiệu lực
+    embedding_model text NOT NULL,           -- tên và phiên bản mô hình đã tạo vector
+    content_hash    text NOT NULL,           -- để biết đoạn nào đổi nội dung cần tạo lại vector
+    updated_at      timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX ON faqs USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX ON policy_chunks USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX ON policy_chunks (section, audience, language);
 ```
 
-Khi có câu hỏi của khách, ứng dụng tạo embedding cho câu đó rồi truy vấn:
+Một dòng dữ liệu thật trông như sau, vector cắt bớt cho dễ đọc:
+
+| Trường | Giá trị |
+|---|---|
+| `id` | 102 |
+| `title` | 2.2 Hàng đã qua sử dụng |
+| `content` | Sản phẩm đã qua sử dụng, giặt hoặc mất tem mác không được đổi trả hay hoàn tiền, trừ trường hợp lỗi do nhà sản xuất được phát hiện trong vòng 7 ngày kể từ khi nhận hàng. |
+| `embedding` | `[0.021, -0.113, 0.087, 0.004, …]` (768 số) |
+| `doc_id` / `doc_version` | chinh-sach-ban-hang / v3.2 |
+| `section` | doi_tra |
+| `audience` | public |
+| `language` | vi |
+| `source_url` | /chinh-sach#hang-da-su-dung |
+| `effective_from` / `effective_to` | 2026-01-01 / NULL |
+| `embedding_model` | multilingual-embed-v2 |
+
+Vì sao mỗi trường metadata tồn tại:
+
+- **`section`**: thu hẹp phạm vi tìm khi đã biết khách hỏi về chủ đề gì. Câu hỏi về đổi trả không nên lấy nhầm đoạn về bảo hành, dù câu chữ đôi khi giống nhau.
+- **`audience`**: tài liệu có cả phần nội bộ, ví dụ "nhân viên được phép linh động duyệt đổi trả tới 10 ngày cho khách VIP". Ô chat công khai **chỉ được** tìm trong `audience = 'public'`. Đây là bộ lọc an toàn, không phải bộ lọc chất lượng.
+- **`language`**: khách hỏi tiếng Việt thì trả đoạn tiếng Việt.
+- **`effective_from`, `effective_to`**: chính sách thay đổi theo thời gian. Bản cũ vẫn được giữ để tra cứu khiếu nại cũ, nhưng ô chat chỉ trả lời theo bản đang hiệu lực.
+- **`source_url`**: để câu trả lời kèm link "Xem chính sách gốc". Khách và nhân viên kiểm tra lại được.
+- **`embedding_model`**: đổi mô hình embedding thì vector cũ và mới không so sánh được với nhau. Trường này cho biết dòng nào cần tạo lại.
+- **`content_hash`**: khi tài liệu được sửa, chỉ tạo lại vector cho những đoạn thật sự đổi nội dung, không chạy lại cả 40 trang.
+
+Lúc nạp dữ liệu, mỗi đoạn đi qua mô hình embedding một lần:
+
+```
+đoạn văn bản ─► mô hình embedding ─► vector 768 số ─► INSERT kèm metadata
+```
+
+### Bước 3: khách hỏi, hệ thống so sánh thế nào
+
+Khách gõ vào ô chat:
+
+> áo mặc rồi có trả lại được không
+
+**3a. Tạo vector cho câu hỏi**, bằng **đúng mô hình** đã dùng lúc nạp dữ liệu:
+
+```
+"áo mặc rồi có trả lại được không"  ─►  [0.019, -0.108, 0.091, 0.010, …]
+```
+
+**3b. Lọc bằng metadata, rồi tìm gần nhất:**
 
 ```sql
-SELECT question, answer
-FROM faqs
-WHERE section = 'doi_tra'                -- lọc theo metadata (tùy chọn)
-ORDER BY embedding <=> $1                -- <=> là khoảng cách cosine
+SELECT id, title, content, source_url,
+       1 - (embedding <=> $1) AS similarity   -- <=> là khoảng cách cosine
+FROM policy_chunks
+WHERE audience = 'public'
+  AND language = 'vi'
+  AND effective_to IS NULL                    -- chỉ chính sách đang hiệu lực
+ORDER BY embedding <=> $1
 LIMIT 5;
 ```
 
-Toàn bộ luồng:
+Lưu ý `<=>` trả về **khoảng cách** (càng nhỏ càng gần), nên `1 - khoảng cách` là **độ tương đồng** (càng lớn càng giống).
 
-```
-Lúc nạp dữ liệu:   câu hỏi FAQ ─► mô hình embedding ─► vector ─► lưu vào bảng faqs
-Lúc khách tìm:     câu của khách ─► mô hình embedding ─► vector ─► ORDER BY <=> LIMIT 5
-```
+**3c. Kết quả trả về** (điểm số mang tính minh họa):
 
-Kết quả trả về câu "Hàng đã dùng có hoàn tiền không?" đứng đầu, đúng thứ khách cần, dù không chung từ khóa nào.
+| Hạng | Đoạn | Độ tương đồng |
+|---|---|---|
+| 1 | 2.2 Hàng đã qua sử dụng | 0.86 |
+| 2 | 2.1 Điều kiện đổi trả | 0.81 |
+| 3 | 2.3 Thời hạn hoàn tiền | 0.74 |
+| 4 | 5.1 Bảo hành sản phẩm lỗi | 0.62 |
+| 5 | 3.1 Phí giao hàng nội thành | 0.31 |
+
+Đọc bảng này:
+
+- Đoạn đúng nhất đứng đầu, dù câu của khách không chung từ khóa nào với nó: "mặc rồi" khớp với "đã qua sử dụng", "trả lại" khớp với "đổi trả, hoàn tiền".
+- Ba đoạn đầu cùng nói về đổi trả, đều có ích làm ngữ cảnh.
+- Đoạn về phí giao hàng vẫn lọt vào top 5 với điểm 0.31. Vector database **luôn trả đủ K kết quả**, kể cả khi kết quả cuối gần như không liên quan.
+
+**3d. Cắt bằng ngưỡng.** Ứng dụng chỉ giữ những đoạn có độ tương đồng trên một ngưỡng, ví dụ 0.6. Ngưỡng này không có giá trị chung đúng cho mọi trường hợp. Nó phụ thuộc vào mô hình embedding và dữ liệu, và được chọn bằng cách thử trên một bộ câu hỏi mẫu. Nếu không đoạn nào vượt ngưỡng, ô chat trả lời "Mình chưa tìm thấy thông tin này, bạn để lại câu hỏi để nhân viên hỗ trợ nhé", thay vì cố trả lời từ một đoạn không liên quan.
+
+**3e. Dùng kết quả.** Có hai cách:
+
+- **Tìm kiếm thuần**: hiển thị 3 đoạn đầu kèm link `source_url`. Khách tự đọc.
+- **RAG**: đưa 3 đoạn đầu cho LLM kèm câu hỏi, yêu cầu trả lời ngắn gọn **chỉ dựa trên các đoạn này** và trích dẫn nguồn. Khách nhận được: *"Áo đã mặc hoặc giặt thì không đổi trả được, trừ khi có lỗi từ nhà sản xuất và bạn báo trong 7 ngày kể từ khi nhận hàng. [Xem chính sách]"*
+
+### Khi metadata cứu tình huống
+
+Một tình huống thật dễ gặp: tháng sau, shop đổi chính sách, thời hạn báo lỗi từ 7 ngày thành 14 ngày. Đội nội dung sửa tài liệu thành v3.3.
+
+- Đoạn #102 cũ được đánh dấu `effective_to = 2026-02-01`, **không xóa**. Khiếu nại của đơn tháng 1 vẫn tra được theo chính sách cũ.
+- Đoạn mới được thêm với `doc_version = 'v3.3'`, `effective_from = 2026-02-01`.
+- Nhờ `content_hash`, chỉ những đoạn thật sự thay đổi mới được tạo lại vector.
+- Ô chat tự trả lời theo 14 ngày vì truy vấn có `effective_to IS NULL`.
+
+Nếu không có metadata, hệ thống sẽ có hai đoạn gần như giống hệt nhau, một nói 7 ngày, một nói 14 ngày, cùng điểm tương đồng cao. LLM nhận cả hai và có thể trả lời bất kỳ con số nào.
 
 ## Dùng pgvector hay một vector database riêng
 
