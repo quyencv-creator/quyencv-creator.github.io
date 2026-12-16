@@ -1,9 +1,12 @@
 ---
 import Base from '../../layouts/Base.astro';
 import PostList from '../../components/PostList.astro';
-import { getPosts, url } from '../../utils';
+import PostCard from '../../components/mag/PostCard.astro';
+import Cover from '../../components/Cover.astro';
+import { getPosts, url, formatDate } from '../../utils';
 import { LANGUAGE_TAGS, TAG_DESCRIPTIONS, tagLabel } from '../../consts';
 import { tagColors } from '../../cover';
+import { seriesInfo } from '../../utils-series';
 
 export async function getStaticPaths() {
   const posts = await getPosts();
@@ -17,6 +20,44 @@ const description = TAG_DESCRIPTIONS[tag];
 const { from, to } = tagColors(tag);
 const latest = posts[0]?.data.pubDate;
 const latestLabel = latest ? new Date(latest).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : null;
+
+const readingMinutes = (body: string = '') => Math.max(1, Math.round(body.split(/\s+/).filter(Boolean).length / 300));
+
+// Ít bài thì giữ danh sách cũ; đủ nhiều bài mới dựng bố cục tạp chí.
+const rich = posts.length >= 8;
+const [lead, ...rest] = posts;
+const picks = rest.slice(0, 3);
+const shown = new Set([lead, ...picks].filter(Boolean).map((p) => p.id));
+
+// Tag phụ đi kèm nhiều nhất -> nhóm chủ đề con và chip lọc.
+const coCount = new Map<string, number>();
+for (const p of posts) for (const t of p.data.tags) if (t !== tag) coCount.set(t, (coCount.get(t) ?? 0) + 1);
+const coTags = [...coCount.entries()].sort((a, b) => b[1] - a[1]);
+const clusters = coTags
+  .filter(([, n]) => n >= 4)
+  .slice(0, 3)
+  .map(([t, n]) => {
+    const ps = posts.filter((p) => p.data.tags.includes(t) && !shown.has(p.id)).slice(0, 3);
+    ps.forEach((p) => shown.add(p.id));
+    return { tag: t, count: n, posts: ps };
+  })
+  .filter((c) => c.posts.length >= 2);
+const chips = coTags.filter(([, n]) => n >= 2).slice(0, 8);
+
+// Series có bài thuộc tag này.
+const seriesMap = new Map<string, typeof posts>();
+for (const p of posts) if (p.data.series) seriesMap.set(p.data.series, [...(seriesMap.get(p.data.series) ?? []), p]);
+const seriesBlocks = [...seriesMap.entries()]
+  .map(([slug, ps]) => ({ info: seriesInfo(slug), posts: ps.sort((a, b) => (a.data.seriesOrder ?? 0) - (b.data.seriesOrder ?? 0)) }))
+  .filter((s) => s.info && s.posts.length >= 2);
+
+// Lưu trữ nhóm theo tháng.
+const months = new Map<string, typeof posts>();
+for (const p of posts) {
+  const d = p.data.pubDate;
+  const key = `Tháng ${d.getMonth() + 1} / ${d.getFullYear()}`;
+  months.set(key, [...(months.get(key) ?? []), p]);
+}
 ---
 <Base title={label} description={description ?? `Các bài viết về ${label}.`}>
   <section class="topic-hero" style={`--from: ${from}; --to: ${to}`}>
@@ -37,5 +78,156 @@ const latestLabel = latest ? new Date(latest).toLocaleDateString('vi-VN', { day:
     </div>
     {description && <p class="topic-desc">{description}</p>}
   </section>
-  {posts.length > 0 ? <PostList posts={posts} /> : <p class="lead">Sắp có bài viết.</p>}
+
+  {posts.length === 0 && <p class="lead">Sắp có bài viết.</p>}
+  {posts.length > 0 && !rich && <PostList posts={posts} />}
+
+  {rich && (
+    <>
+      <section class="tg-section">
+        <article class="tg-lead">
+          <a class="tg-lead-img" href={url(`/blog/${lead.id}/`)} tabindex="-1" aria-hidden="true">
+            <Cover title={lead.data.title} tags={lead.data.tags} pubDate={lead.data.pubDate} cover={lead.data.cover} art />
+          </a>
+          <div class="tg-lead-text">
+            <p class="tg-kicker">Bài mới nhất</p>
+            <h2><a href={url(`/blog/${lead.id}/`)}>{lead.data.title}</a></h2>
+            <p class="tg-desc">{lead.data.description}</p>
+            <p class="tg-meta"><time datetime={lead.data.pubDate.toISOString()}>{formatDate(lead.data.pubDate)}</time> · {readingMinutes(lead.body)} phút đọc</p>
+          </div>
+        </article>
+        <div class="mag-grid tg-picks">
+          {picks.map((p) => <PostCard post={p} />)}
+        </div>
+      </section>
+
+      {seriesBlocks.map((s) => (
+        <section class="tg-section">
+          <div class="tg-head">
+            <h2 class="tg-h2">Series: {s.info!.title}</h2>
+            <a href={url(`/series/${s.info!.slug}/`)}>Xem series →</a>
+          </div>
+          <ol class="tg-series">
+            {s.posts.map((p) => (
+              <li>
+                <span class="tg-step">{p.data.seriesOrder}</span>
+                <a href={url(`/blog/${p.id}/`)}>{p.data.title}</a>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+
+      {clusters.map((c) => (
+        <section class="tg-section">
+          <div class="tg-head">
+            <h2 class="tg-h2">{label} × {tagLabel(c.tag)}</h2>
+            <a href={url(`/tags/${c.tag}/`)}>{c.count} bài →</a>
+          </div>
+          <div class="mag-grid">
+            {c.posts.map((p) => <PostCard post={p} />)}
+          </div>
+        </section>
+      ))}
+
+      <section class="tg-section" id="tat-ca">
+        <div class="tg-head">
+          <h2 class="tg-h2">Tất cả bài viết</h2>
+          <span class="tg-count" data-count>{posts.length} bài</span>
+        </div>
+        {chips.length > 0 && (
+          <div class="tg-chips" role="group" aria-label="Lọc theo chủ đề con">
+            <button type="button" class="tg-chip is-on" data-filter="">Tất cả</button>
+            {chips.map(([t, n]) => <button type="button" class="tg-chip" data-filter={t}>{tagLabel(t)} <span>{n}</span></button>)}
+          </div>
+        )}
+        {[...months.entries()].map(([month, ps]) => (
+          <div class="tg-month" data-month>
+            <h3 class="tg-month-h">{month} <span>{ps.length} bài</span></h3>
+            <ul class="tg-archive">
+              {ps.map((p) => (
+                <li data-tags={p.data.tags.join(' ')}>
+                  <time datetime={p.data.pubDate.toISOString()}>{String(p.data.pubDate.getDate()).padStart(2, '0')}/{String(p.data.pubDate.getMonth() + 1).padStart(2, '0')}</time>
+                  <a href={url(`/blog/${p.id}/`)}>{p.data.title}</a>
+                  <span class="tg-min">{readingMinutes(p.body)} phút</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    </>
+  )}
 </Base>
+
+<script>
+  const chips = document.querySelectorAll<HTMLButtonElement>('.tg-chip');
+  const count = document.querySelector('[data-count]');
+  chips.forEach((chip) =>
+    chip.addEventListener('click', () => {
+      const f = chip.dataset.filter ?? '';
+      chips.forEach((c) => c.classList.toggle('is-on', c === chip));
+      let shown = 0;
+      document.querySelectorAll<HTMLElement>('[data-month]').forEach((m) => {
+        let any = false;
+        m.querySelectorAll<HTMLElement>('li[data-tags]').forEach((li) => {
+          const ok = !f || (li.dataset.tags ?? '').split(' ').includes(f);
+          li.hidden = !ok;
+          if (ok) { any = true; shown++; }
+        });
+        m.hidden = !any;
+      });
+      if (count) count.textContent = `${shown} bài`;
+    }),
+  );
+</script>
+
+<style>
+  .tg-section { margin-top: 3rem; }
+  .tg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+  .tg-head a, .tg-count { font-size: .9rem; color: var(--muted); white-space: nowrap; }
+  .tg-head a { color: var(--accent); }
+  .tg-h2 { margin: 0; font-size: clamp(1.3rem, 2.6vw, 1.7rem); font-weight: 600; letter-spacing: -.01em; }
+
+  .tg-lead { display: grid; grid-template-columns: 1.15fr 1fr; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface, var(--bg)); }
+  .tg-lead-img { display: flex; min-height: 17rem; }
+  .tg-lead-img :global(.cover) { width: 100%; height: 100%; object-fit: cover; }
+  .tg-lead-text { display: flex; flex-direction: column; justify-content: center; padding: 2rem 2.25rem; }
+  .tg-kicker { margin: 0; color: var(--accent); font-size: .78rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .tg-lead h2 { margin: .5rem 0 .75rem; font-size: clamp(1.4rem, 2.6vw, 1.9rem); line-height: 1.25; }
+  .tg-lead h2 a { color: var(--fg); }
+  .tg-lead h2 a:hover { color: var(--accent); text-decoration: none; }
+  .tg-desc { margin: 0; color: var(--muted); line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .tg-meta { margin: 1rem 0 0; color: var(--muted); font-size: .85rem; }
+  .tg-picks { margin-top: 1.5rem; }
+
+  .tg-series { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+  .tg-series li { display: flex; align-items: center; gap: .9rem; padding: .85rem 1.1rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface, var(--bg)); }
+  .tg-step { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); font-size: .85rem; font-weight: 600; }
+  .tg-series a { color: var(--fg); font-weight: 500; }
+  .tg-series a:hover { color: var(--accent); text-decoration: none; }
+
+  .tg-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.5rem; }
+  .tg-chip { padding: .35rem .8rem; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer; }
+  .tg-chip span { opacity: .6; margin-left: .2rem; }
+  .tg-chip:hover { color: var(--fg); border-color: var(--muted); }
+  .tg-chip.is-on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+  .tg-month + .tg-month { margin-top: 1.75rem; }
+  .tg-month-h { margin: 0 0 .5rem; font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  .tg-month-h span { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: .4rem; }
+  .tg-archive { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+  .tg-archive li { display: grid; grid-template-columns: 3.5rem 1fr auto; gap: 1rem; align-items: baseline; padding: .7rem .25rem; border-bottom: 1px solid var(--border); }
+  .tg-archive li[hidden], .tg-month[hidden] { display: none; }
+  .tg-archive time, .tg-min { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .tg-archive a { color: var(--fg); }
+  .tg-archive a:hover { color: var(--accent); text-decoration: none; }
+
+  @media (max-width: 760px) {
+    .tg-lead { grid-template-columns: 1fr; }
+    .tg-lead-img { min-height: 11rem; }
+    .tg-lead-text { padding: 1.25rem 1.25rem 1.5rem; }
+    .tg-archive li { grid-template-columns: 3rem 1fr; }
+    .tg-min { display: none; }
+  }
+</style>
