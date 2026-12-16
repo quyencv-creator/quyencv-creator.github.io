@@ -1,9 +1,6 @@
 :root {
-  --bg: #0a0d14; --surface: #10141d; --fg: #e9edf3; --muted: #8892a4; --accent: #48b772; --accent-bg: #2f8f55; --border: #1e2430; --code: #151a25;
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0a0d14; --surface: #10141d; --fg: #e9edf3; --muted: #8892a4; --accent: #48b772; --accent-bg: #2f8f55; --border: #1e2430; --code: #151a25; }
+  --bg: #f6f8f7; --surface: #ffffff; --fg: #111827; --muted: #5b6473; --accent: #1f8a4c; --accent-bg: #2f8f55; --border: #e2e7e5; --code: #eef3f0;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 body {
@@ -428,8 +425,7 @@ body.wide { max-width: 68rem; }
 @media (hover: none) { .search-form kbd { display: none; } }
 
 /* ---------- Magazine layout (trang Bài viết, trang bài) ---------- */
-:root { --serif: "Newsreader", Georgia, "Times New Roman", serif; --paper: #0a0d14; --band: #0f1a15; }
-@media (prefers-color-scheme: dark) { :root { --paper: #0a0d14; --band: #0f1a15; } }
+:root { --serif: "Newsreader", Georgia, "Times New Roman", serif; --paper: #f6f8f7; --band: #e9f3ed; }
 body.wide { background: var(--paper); }
 .mag-h2 { font-family: var(--serif); font-weight: 500; font-size: clamp(1.7rem, 3.5vw, 2.3rem); letter-spacing: -.01em; margin: 0; }
 .mag-section { margin-top: 4rem; }
@@ -476,7 +472,7 @@ body.wide { background: var(--paper); }
   color: var(--fg); box-shadow: 0 10px 30px -22px rgb(0 0 0 / .45); border: 1px solid var(--border); }
 .mag-promo:hover { text-decoration: none; }
 .mag-promo-icon { display: grid; place-items: center; }
-.mag-promo-icon.plum { background: #16202e; } .mag-promo-icon.blue { background: #2f8f55; }
+.mag-promo-icon.plum { background: #1f6b3e; } .mag-promo-icon.blue { background: #2f8f55; }
 .mag-promo-icon .lp-icon { width: 3.5rem; height: 3.5rem; background: transparent; }
 .mag-promo-icon .lp-icon::before { width: 2.6rem; height: 2.6rem; }
 .mag-promo-body { display: grid; align-content: center; gap: .35rem; padding: 1.4rem 1.5rem; }
@@ -573,7 +569,6 @@ body.wide .card:hover { border-color: var(--accent); transform: translateY(-2px)
   width: 1.15rem; height: 1.15rem; border-radius: 50%; font-size: .72rem; font-weight: 700; }
 .checks li::before { content: "✓"; background: color-mix(in srgb, #1a7f37 15%, transparent); color: #1a7f37; }
 .crosses li::before { content: "✕"; background: color-mix(in srgb, #cf222e 12%, transparent); color: #cf222e; }
-@media (prefers-color-scheme: dark) { .checks li::before { color: #3fb950; } .crosses li::before { color: #f85149; } }
 .svc-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: auto; padding-top: 1.5rem; }
 .svc-why { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
 .svc-why a { display: grid; gap: .35rem; padding: 1.25rem 1.35rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--fg); }
@@ -616,7 +611,6 @@ body.wide .card:hover { border-color: var(--accent); transform: translateY(-2px)
 
 /* ---------- Trang Chủ đề: biểu đồ thanh ngang ---------- */
 :root { --bar: #2f8f55; --grid-line: color-mix(in srgb, var(--fg) 9%, transparent); }
-@media (prefers-color-scheme: dark) { :root { --bar: #48b772; } }
 .tchart { margin: 2rem 0 0; padding: 1.5rem 1.75rem 1.75rem; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .tchart-cap { font-size: .95rem; font-weight: 600; margin-bottom: 1.25rem; }
 .tchart-axis, .tchart-rows a { display: grid; grid-template-columns: 11rem 1fr; gap: 1rem; align-items: center; }
@@ -680,8 +674,7 @@ body.wide .card:hover { border-color: var(--accent); transform: translateY(-2px)
 }
 .smap { margin-bottom: 3.5rem; } .smap-side { position: sticky; top: 5rem; } @media (max-width: 880px) { .smap-side { position: static; } }
 
-/* Tông tối + xanh lá: thẻ nền mờ, viền mảnh, nút viền xanh */
-.lp-final { background: radial-gradient(80% 120% at 50% 0%, rgba(72,183,114,.18), transparent 70%), #0f1a15 !important; border: 1px solid rgba(72,183,114,.35); }
-.site-nav .nav-cta, .mobile-panel .nav-cta { background: rgba(72,183,114,.12); color: var(--accent); border: 1px solid rgba(72,183,114,.45); }
-.site-nav .nav-cta:hover { background: rgba(72,183,114,.2); color: #fff; }
+/* Tông sáng + xanh lá: nút viền xanh, khối code giữ nền tối theo theme highlight */
+.site-nav .nav-cta, .mobile-panel .nav-cta { background: rgba(31,138,76,.08); color: var(--accent); border: 1px solid rgba(31,138,76,.4); }
+.site-nav .nav-cta:hover { background: rgba(31,138,76,.15); color: var(--accent); }
 pre { background: #0d1118 !important; border: 1px solid var(--border); }

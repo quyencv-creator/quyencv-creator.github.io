@@ -6,12 +6,12 @@ type Theme = { from: string; to: string; accent: string; label: string };
 
 // Nền tối, chữ trắng: tương phản tốt bất kể trang đang ở light hay dark mode.
 const THEMES: Record<string, Theme> = {
-  golang: { from: '#123326', to: '#0a0d14', accent: '#48b772', label: 'Golang' },
-  python: { from: '#16243a', to: '#0a0d14', accent: '#ffd43b', label: 'Python' },
-  ruby: { from: '#2a1518', to: '#0a0d14', accent: '#ff8a93', label: 'Ruby' },
-  thinking: { from: '#1d1a33', to: '#0a0d14', accent: '#b9a8ff', label: 'Thinking' },
+  golang: { from: '#2f8f55', to: '#14532d', accent: '#b7f0cc', label: 'Golang' },
+  python: { from: '#2f5f8f', to: '#1e3a5f', accent: '#ffd43b', label: 'Python' },
+  ruby: { from: '#a8323b', to: '#5c1a20', accent: '#ff8a93', label: 'Ruby' },
+  thinking: { from: '#5b4bb3', to: '#2e2566', accent: '#b9a8ff', label: 'Thinking' },
 };
-const DEFAULT_THEME: Theme = { from: '#14201b', to: '#0a0d14', accent: '#48b772', label: 'Blog' };
+const DEFAULT_THEME: Theme = { from: '#3a8f63', to: '#1a4d33', accent: '#b7f0cc', label: 'Blog' };
 
 export const coverTheme = (tags: string[]): Theme => {
   const tag = tags[0];
@@ -46,5 +46,5 @@ export function tagColors(tag: string): { from: string; to: string } {
   if (theme) return { from: theme.from, to: theme.to };
   let h = 0;
   for (const ch of tag) h = (h * 31 + ch.codePointAt(0)!) % 360;
-  return { from: `hsl(${140 + (h % 30)} 35% 14%)`, to: '#0a0d14' };
+  return { from: `hsl(${140 + (h % 30)} 45% 34%)`, to: '#14532d' };
 }
