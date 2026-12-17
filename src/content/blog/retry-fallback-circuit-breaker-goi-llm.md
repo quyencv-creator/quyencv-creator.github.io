@@ -3,7 +3,7 @@ title: "Retry, fallback, circuit breaker: cách một ứng dụng AI tự đứ
 description: "Ứng dụng gọi ChatGPT, Claude hay model tự làm thì sớm muộn cũng gặp lúc model quá tải, chậm hoặc chết hẳn. Bài viết giải thích bằng ngôn ngữ đời thường ba cơ chế giúp ứng dụng tự phục hồi: thử lại, đổi đường, và tạm ngắt - mỗi cái làm gì, dùng sai thì hỏng ra sao."
 pubDate: 2026-12-17
 tags: [golang, ai, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Chuyện gì xảy ra khi model "đứng hình"
