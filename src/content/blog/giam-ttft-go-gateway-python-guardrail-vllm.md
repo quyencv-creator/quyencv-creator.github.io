@@ -3,7 +3,7 @@ title: "Chữ đầu tiên hiện ra quá chậm: tìm và gỡ độ trễ TTFT
 description: "Một AI assistant doanh nghiệp gồm Go gateway, dịch vụ guardrail Python lọc dữ liệu nhạy cảm và vLLM trả lời dạng streaming. Người dùng phàn nàn phải chờ lâu mới thấy chữ đầu tiên, nhất là lúc đông người. Bài viết đi qua từng tầng: thời gian mất ở đâu, đo thế nào, và sửa ra sao."
 pubDate: 2026-12-17
 tags: [golang, ai, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Hệ thống và lời phàn nàn

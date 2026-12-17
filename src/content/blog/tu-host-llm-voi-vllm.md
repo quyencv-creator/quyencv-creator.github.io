@@ -3,7 +3,7 @@ title: "Tự host LLM bằng vLLM: từ một chiếc GPU đến API chạy prod
 description: "Thay vì gửi dữ liệu ra ngoài cho OpenAI hay Anthropic, nhiều team muốn tự chạy model mã nguồn mở trên GPU của mình. Bài viết đi qua 5 việc cần làm với vLLM - tính GPU, tải model, chạy server, dựng cổng bảo vệ phía trước, và theo dõi - bằng ngôn ngữ dễ hiểu, kèm những chỗ hay tính sai."
 pubDate: 2026-12-17
 tags: [ai, golang, backend, architecture]
-draft: true
+draft: false
 ---
 
 ## Vì sao lại tự host
