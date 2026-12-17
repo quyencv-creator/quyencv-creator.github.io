@@ -1,309 +1,113 @@
 ---
-title: "Retry, fallback, circuit breaker khi gọi LLM và custom model: hệ thống tự phục hồi thế nào khi model chết"
-description: "Gọi API LLM hay model tự host thì sớm muộn cũng gặp 429, 503, timeout, GPU hết bộ nhớ. Bài viết đi qua ba cơ chế tự phục hồi: retry đúng lỗi, fallback sang đường khác, circuit breaker để ngừng đập vào chỗ đang hỏng - đặt chúng theo thứ tự nào, và những chỗ LLM khác với gọi API thường."
+title: "Retry, fallback, circuit breaker: cách một ứng dụng AI tự đứng dậy khi model gặp sự cố"
+description: "Ứng dụng gọi ChatGPT, Claude hay model tự làm thì sớm muộn cũng gặp lúc model quá tải, chậm hoặc chết hẳn. Bài viết giải thích bằng ngôn ngữ đời thường ba cơ chế giúp ứng dụng tự phục hồi: thử lại, đổi đường, và tạm ngắt - mỗi cái làm gì, dùng sai thì hỏng ra sao."
 pubDate: 2026-12-17
 tags: [golang, ai, backend, architecture]
 draft: true
 ---
 
-## Tình huống
+## Chuyện gì xảy ra khi model "đứng hình"
 
-Một hệ thống hỗ trợ đơn hàng có hai chỗ gọi model:
+Hình dung một trang bán hàng có chatbot trả lời khách. Chatbot đó không tự nghĩ, nó gửi câu hỏi tới một model AI - có thể là của OpenAI, Anthropic, hoặc một model công ty tự chạy trên máy chủ riêng - rồi chờ câu trả lời.
 
-- **LLM của nhà cung cấp** (gọi qua API) để trả lời khách và tóm tắt ticket.
-- **Model tự host** (một model phân loại nhỏ chạy trên GPU nội bộ) để gắn nhãn ticket: hoàn tiền, giao hàng, lỗi thanh toán...
+Phần lớn thời gian mọi thứ ổn. Nhưng vào tối có khuyến mãi, lượng khách tăng vọt:
 
-Một buổi tối có khuyến mãi, traffic tăng. Nhà cung cấp LLM bắt đầu trả `429 Too Many Requests`, rồi vài phút sau là `503`. Cùng lúc, model tự host bị chậm vì hàng đợi trên GPU dài ra.
+- Nhà cung cấp AI báo "bạn gửi nhiều quá, chờ chút".
+- Vài phút sau, họ báo "hệ thống đang lỗi".
+- Model tự chạy trên máy chủ riêng thì chậm như rùa vì quá nhiều người xếp hàng.
 
-Phiên bản đầu tiên của hệ thống xử lý chuyện này rất "thật thà": lỗi thì retry 3 lần, ngay lập tức. Kết quả:
+Bản đầu tiên của chatbot xử lý rất ngây thơ: lỗi thì hỏi lại ngay, 3 lần liền. Kết quả là mọi thứ tệ hơn. Nhà cung cấp vốn đang quá tải lại bị hỏi dồn gấp 4 lần. Khách nhìn vòng xoay chờ mãi rồi nhận một thông báo lỗi.
 
-- Mỗi request lỗi biến thành 4 request. Nhà cung cấp đang quá tải lại bị đập mạnh hơn, nên `429` càng nhiều.
-- Request treo đến 60 giây (timeout mặc định của HTTP client), worker bị giữ hết, hàng đợi phía sau dồn lại.
-- Khách nhìn thấy spinner quay mãi, rồi một lỗi chung chung.
+Không có gì "sập" cả, chỉ là mọi thứ chậm dần đến mức không dùng được. Ba cơ chế dưới đây sinh ra để xử lý đúng tình huống này.
 
-Không có gì sập hẳn, nhưng mọi thứ chậm dần đến mức không dùng được. Đây là kiểu sự cố mà retry, fallback và circuit breaker sinh ra để xử lý - với điều kiện đặt đúng chỗ.
+## 1. Retry - thử lại, nhưng biết lúc nào nên thử
 
-## Vì sao gọi LLM khó hơn gọi API thường
+Giống gọi điện cho ai đó mà máy bận: gọi lại là hợp lý. Nhưng có hai điều cần tỉnh táo.
 
-Cùng là HTTP call, nhưng gọi model có vài đặc điểm làm các công thức quen thuộc phải chỉnh lại:
+**Không phải lỗi nào cũng nên thử lại.** Máy bận thì gọi lại được. Nhưng nếu nhầm số, gọi lại 10 lần vẫn sai số. Với AI cũng vậy:
 
-- **Chậm và dao động mạnh.** Một API thường trả trong vài chục ms. Một lần gọi LLM có thể mất 1 giây hoặc 30 giây tùy độ dài câu trả lời. Đặt timeout cố định rất khó.
-- **Tốn tiền theo token.** Retry một lần gọi dài là trả tiền hai lần. Retry vô tội vạ hiện ngay lên hóa đơn.
-- **Rate limit theo nhiều chiều.** Không chỉ số request mỗi phút mà còn số token mỗi phút. Một prompt dài có thể ăn hết quota của cả chục prompt ngắn.
-- **Có loại lỗi "thành công nhưng sai".** HTTP 200 nhưng JSON hỏng, thiếu field, hoặc model từ chối trả lời. Với API thường không có loại lỗi này.
-- **Model tự host có lỗi riêng.** GPU hết bộ nhớ, model đang load lại (cold start), hàng đợi đầy. Những lỗi này thường đi theo đợt chứ không lẻ tẻ.
+- Nên thử lại: hệ thống quá tải, lỗi tạm thời, mất mạng giữa chừng.
+- Không nên thử lại: câu hỏi gửi sai định dạng, câu hỏi quá dài so với giới hạn, sai mật khẩu truy cập. Gửi lại y nguyên vẫn hỏng, lại còn tốn tiền - vì gọi AI là trả tiền theo từng lần.
 
-Vì vậy không thể bê nguyên thư viện retry dùng cho API thanh toán sang đây.
+**Đừng gọi lại ngay lập tức.** Nếu cả nghìn người cùng gặp lỗi và cùng gọi lại đúng sau 1 giây, máy chủ vừa hồi lại bị dội một đợt mới. Cách đúng:
 
-## Bức tranh tổng thể: thứ tự các lớp
+- Lần đầu chờ một chút, lần sau chờ lâu hơn gấp đôi.
+- Mỗi người chờ thêm một khoảng ngẫu nhiên, để không ai gọi trùng giờ với ai.
+- Nếu nhà cung cấp nói rõ "chờ 5 giây nữa", thì nghe theo họ.
 
-Trước khi đi vào từng cơ chế, đây là thứ tự mình đặt chúng quanh một lần gọi model:
+**Và phải có giới hạn.** Thử lại 2–3 lần là đủ. Quan trọng hơn: tổng thời gian khách phải chờ có trần, ví dụ 20 giây. Hết giờ thì dừng thử lại, chuyển sang phương án khác - không để khách nhìn vòng xoay 2 phút.
 
-```
-request của user
-  └─ deadline tổng (vd. 20s cho cả luồng)
-       └─ fallback chain: model chính → model dự phòng → câu trả lời dự phòng
-            └─ với MỖI model: circuit breaker
-                 └─ retry (có backoff, có giới hạn)
-                      └─ timeout cho từng lần gọi
-                           └─ gọi API / model
-```
+## 2. Fallback - có đường vòng khi đường chính tắc
 
-Đọc từ trong ra ngoài:
+Thử lại chỉ có ích khi lỗi thoáng qua. Nếu nhà cung cấp chính chết hẳn 15 phút, thử lại bao nhiêu cũng vô ích. Lúc đó cần đường khác.
 
-1. Mỗi lần gọi có **timeout** riêng.
-2. Lỗi tạm thời thì **retry** vài lần, có chờ.
-3. Model lỗi liên tục thì **circuit breaker** mở, không gọi nữa.
-4. Model không dùng được (breaker mở, hoặc retry hết lượt) thì **fallback** sang đường khác.
-5. Tất cả nằm trong một **deadline tổng**: hết giờ thì dừng, dù còn đường nào chưa thử.
-
-Thứ tự này quan trọng. Ví dụ nếu đặt retry bên ngoài circuit breaker, khi breaker mở, retry sẽ liên tục hỏi breaker rồi nhận lỗi ngay - vô ích. Nếu đặt fallback bên trong retry, mỗi lần retry lại chạy cả chuỗi fallback - tốn gấp nhiều lần.
+Giống đi làm mà đường chính tắc: rẽ sang đường phụ, chậm hơn chút nhưng vẫn tới nơi.
 
-## Retry: chỉ retry đúng lỗi, và có chờ
+Với chatbot trả lời khách, các "đường" xếp theo thứ tự:
 
-### Lỗi nào nên retry
+1. Model chính (tốt nhất).
+2. Model tương đương của một nhà cung cấp khác - hai công ty khác nhau ít khi cùng lỗi một lúc.
+3. Model nhỏ hơn, rẻ hơn - trả lời ngắn và đơn giản hơn, nhưng vẫn đúng.
+4. Một câu soạn sẵn: "Hệ thống đang bận, yêu cầu của bạn đã được ghi nhận, nhân viên sẽ phản hồi trong ít phút" - và chuyển cho người thật xử lý.
 
-Câu hỏi đầu tiên không phải "retry mấy lần" mà là "lỗi này retry có ích không". Nếu gọi lại lần nữa vẫn chắc chắn lỗi y hệt thì retry chỉ tốn tiền.
+Với việc tự động phân loại yêu cầu (hoàn tiền, giao hàng, lỗi thanh toán...) bằng model tự chạy:
 
-| Lỗi | Retry? | Lý do |
-|---|---|---|
-| `429` rate limit | Có, nhưng chờ theo `Retry-After` | Quota sẽ hồi sau một lúc |
-| `500`, `502`, `503`, `504` | Có | Thường là lỗi tạm thời phía server |
-| Timeout, mất kết nối | Có, cẩn thận | Có thể request đã được xử lý xong |
-| `400` prompt sai định dạng | Không | Gửi lại y nguyên vẫn sai |
-| Vượt context length | Không | Phải cắt bớt input, không phải gọi lại |
-| `401`, `403` | Không | Sai key, cần người sửa |
-| Bị chặn bởi bộ lọc nội dung | Không (cùng model) | Cùng prompt sẽ bị chặn tiếp |
-| JSON trả về hỏng | Có thể, 1 lần | Lấy mẫu lại có thể ra kết quả đúng |
-| Model tự host: GPU hết bộ nhớ, đang load | Có, chờ lâu hơn | Thường hồi sau vài giây đến vài chục giây |
+1. Model chạy trên máy chủ mạnh.
+2. Bản sao model trên máy chủ thường - chậm hơn nhưng vẫn chạy.
+3. Phân loại bằng từ khoá đơn giản: thấy chữ "hoàn tiền" thì xếp vào nhóm hoàn tiền.
+4. Để nhãn "chưa phân loại", xử lý lại khi hệ thống khoẻ.
 
-Dòng "JSON trả về hỏng" là riêng của LLM: lỗi nằm ở nội dung chứ không ở giao thức. Retry một lần là hợp lý vì model có tính ngẫu nhiên. Retry nhiều lần thì không, vì nếu prompt có vấn đề thì lần nào cũng hỏng.
+Nguyên tắc quan trọng nhất: **bước cuối cùng phải là thứ không thể hỏng**. Một câu soạn sẵn, hoặc ghi lại để làm sau. Nếu bước cuối vẫn phải gọi qua mạng, nó vẫn có thể lỗi, và khách vẫn trắng tay.
 
-Trong code, việc đầu tiên là phân loại lỗi thành một kiểu chung, để các lớp phía trên không phải biết chi tiết của từng nhà cung cấp:
+Hai điều hay bị quên:
 
-```go
-type ErrKind int
+- **Model khác thì "tính cách" khác.** Câu lệnh viết cho model A chưa chắc chạy tốt trên model B. Mỗi đường vòng phải được thử nghiệm trước, không phải đợi tới lúc sự cố mới biết nó trả lời lung tung.
+- **Phải ghi lại là đã đi đường vòng.** Nếu 30% khách đang được model dự phòng trả lời mà không ai hay, chất lượng đang giảm âm thầm.
 
-const (
-    ErrRetryable    ErrKind = iota // 5xx, timeout, mất kết nối
-    ErrRateLimited                 // 429, kèm thời gian chờ
-    ErrBadOutput                   // 200 nhưng output không parse được
-    ErrPermanent                   // 400, 401, vượt context...
-)
+Chuyện chọn model nào cho câu hỏi nào, mình viết kỹ hơn trong bài [model routing và fallback cho AI agent](/blog/model-routing-fallback-ai-agent/).
 
-type ModelError struct {
-    Kind       ErrKind
-    RetryAfter time.Duration
-    Err        error
-}
-```
+## 3. Circuit breaker - cầu dao tự ngắt
 
-### Chờ bao lâu giữa các lần
+Có thử lại và đường vòng rồi, vẫn còn một chỗ lãng phí. Khi nhà cung cấp chính chết hẳn, mỗi khách vẫn phải:
 
-Retry ngay lập tức là lý do chính khiến sự cố ở đầu bài tệ hơn. Cách chuẩn là **exponential backoff có jitter**: lần sau chờ lâu gấp đôi lần trước, cộng thêm một khoảng ngẫu nhiên.
+1. Gọi model chính, chờ hết giờ.
+2. Thử lại 2 lần nữa, mỗi lần lại chờ.
+3. Rồi mới được chuyển sang đường vòng.
 
-```go
-func backoff(attempt int) time.Duration {
-    base := 500 * time.Millisecond
-    max := 8 * time.Second
-    d := base << attempt // 0.5s, 1s, 2s, 4s...
-    if d > max {
-        d = max
-    }
-    return time.Duration(rand.Int63n(int64(d))) // jitter: chờ ngẫu nhiên trong [0, d)
-}
-```
+Ai cũng phải chờ cả chục giây chỉ để phát hiện lại một điều cả hệ thống đã biết: model chính đang chết.
 
-Jitter quan trọng hơn nhiều người nghĩ. Khi nhà cung cấp lỗi, hàng trăm request cùng lỗi một lúc. Không có jitter, tất cả cùng chờ đúng 1 giây rồi cùng retry một lúc, tạo ra một đợt tấn công mới đúng lúc server đang cố hồi.
+Circuit breaker hoạt động giống **cầu dao điện trong nhà**:
 
-Với `429`, nếu response có header `Retry-After` thì dùng nó thay vì tự tính. Nhà cung cấp biết rõ hơn mình khi nào quota hồi.
+- **Bình thường (đóng):** điện chạy, yêu cầu đi tới model như thường. Cầu dao âm thầm đếm xem có bao nhiêu lần lỗi.
+- **Ngắt (mở):** lỗi nhiều quá, cầu dao nhảy. Từ lúc này không gửi gì tới model đó nữa - khách được chuyển thẳng sang đường vòng ngay lập tức, không phải chờ.
+- **Thử bật lại (nửa mở):** sau một lúc, cho vài yêu cầu đi qua để thăm dò. Ổn thì đóng cầu dao lại, vẫn lỗi thì ngắt tiếp.
 
-### Retry có giới hạn ở nhiều cấp
+Lợi ích kép: khách không phải chờ vô ích, còn model đang hỏng được yên để hồi lại thay vì bị dội thêm yêu cầu.
 
-Giới hạn số lần retry cho mỗi request (2–3 lần) là chưa đủ. Khi cả nhà cung cấp đang lỗi, mỗi request đều retry đủ 3 lần, và tổng lượng request vẫn nhân lên gấp 3–4.
+Vài điều cần cân nhắc khi cài cầu dao:
 
-Thêm một **retry budget** chung cho cả service: retry chỉ được chiếm tối đa một tỷ lệ nhỏ so với request gốc, ví dụ 10–20%. Vượt ngưỡng thì request lỗi đi thẳng sang fallback, không retry nữa. Retry budget giúp retry làm đúng việc của nó - vá các lỗi lẻ tẻ - chứ không trở thành thứ khuếch đại sự cố.
+- **Mỗi model một cầu dao.** Một model của nhà cung cấp lỗi không có nghĩa là mọi model của họ đều lỗi.
+- **Lỗi do mình thì không tính.** Nếu ứng dụng tự gửi câu hỏi sai, đó là lỗi của mình chứ không phải model hỏng. Đếm cả những lỗi này thì cầu dao có thể ngắt oan một model đang khoẻ.
+- **Chậm quá cũng tính là hỏng.** Model trả lời được nhưng mất gấp 5 lần bình thường thì với khách, nó cũng như hỏng.
+- **Đừng để quá nhạy.** Lúc vắng khách, 2 lỗi trên 3 yêu cầu chưa nói lên điều gì. Cần đủ số lượng mới quyết định ngắt.
 
-### Timeout và retry phải tính chung
+## Riêng với model tự chạy trên máy chủ của mình
 
-Một lỗi hay gặp: timeout mỗi lần 30 giây, retry 3 lần, vậy là user có thể chờ 2 phút. Không ai chờ chừng đó.
+Với model của nhà cung cấp, họ tự lo bảo vệ máy chủ. Với model tự chạy, mình chính là nhà cung cấp, nên phải tự lo thêm:
 
-Cách làm là đặt **deadline tổng** cho cả request ở ngoài cùng (truyền qua `context`), và trước mỗi lần retry kiểm tra xem còn đủ thời gian không:
+- **Đông quá thì từ chối sớm.** Giống quán ăn hết chỗ thì nói luôn "hết chỗ" để khách đi quán khác, thay vì để khách đứng chờ 30 phút rồi mới báo. Từ chối sớm thì ứng dụng còn kịp chuyển sang đường vòng.
+- **Kiểm tra sức khoẻ thật.** Máy chủ bật không có nghĩa là model đã sẵn sàng. Kiểm tra bằng cách cho model trả lời thử một câu nhỏ.
+- **Máy mới chưa sẵn sàng thì chưa nhận khách.** Khi thêm máy chủ lúc đông, model cần thời gian khởi động. Đưa khách vào trước khi xong thì khách đầu tiên nào cũng gặp lỗi.
 
-```go
-for attempt := 0; attempt < maxAttempts; attempt++ {
-    callCtx, cancel := context.WithTimeout(ctx, perCallTimeout)
-    resp, err := client.Complete(callCtx, req)
-    cancel()
-    if err == nil {
-        return resp, nil
-    }
-    var me *ModelError
-    if !errors.As(err, &me) || me.Kind == ErrPermanent {
-        return nil, err
-    }
-    wait := backoff(attempt)
-    if me.Kind == ErrRateLimited && me.RetryAfter > 0 {
-        wait = me.RetryAfter
-    }
-    // Không đủ thời gian cho lần sau thì dừng, nhường chỗ cho fallback.
-    if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait+minUsefulCall {
-        return nil, err
-    }
-    select {
-    case <-time.After(wait):
-    case <-ctx.Done():
-        return nil, ctx.Err()
-    }
-}
-```
+## Ba thứ ghép lại
 
-Với LLM, timeout cho mỗi lần gọi nên đặt theo **thời gian ra token đầu tiên** nếu dùng streaming, thay vì thời gian cả câu trả lời. Một câu trả lời dài 20 giây là bình thường; 10 giây mà chưa có token nào mới là bất thường.
+Quay lại tối khuyến mãi, lần này có đủ ba cơ chế:
 
-### Retry khi model có gọi tool
+1. Khách gửi câu hỏi. Cầu dao của model chính đang ngắt vì vừa lỗi nhiều → bỏ qua ngay, không mất thời gian.
+2. Chuyển sang nhà cung cấp thứ hai. Họ báo "chờ 2 giây" → chờ đúng 2 giây, hỏi lại, nhận được câu trả lời.
+3. Hệ thống ghi lại "câu này do model dự phòng trả lời", người trực nhận cảnh báo.
+4. Cùng lúc, việc phân loại yêu cầu: máy chủ AI nội bộ báo hết chỗ → chuyển sang phân loại bằng từ khoá, đánh dấu để làm lại sau.
 
-Nếu LLM đang ở giữa một luồng agent và đã gọi tool có tác dụng phụ (tạo ticket, hoàn tiền), retry cả luồng có thể làm hành động đó chạy hai lần. Hai cách xử lý:
+Khách nhận câu trả lời sau vài giây thay vì vòng xoay mãi (con số minh hoạ, không phải đo thật). Không ai phải can thiệp tay. Khi model chính khoẻ lại, cầu dao tự thăm dò và tự bật lại.
 
-- Retry ở mức **từng lần gọi model**, không retry cả luồng agent.
-- Tool có tác dụng phụ phải nhận **idempotency key**, để gọi lại với cùng key thì hệ thống nhận ra và không làm lại.
-
-Chuyện này mình đã viết kỹ hơn trong bài về [multi-step tool orchestration](/blog/multi-step-tool-orchestration-ai-agent/).
-
-## Fallback: có đường khác khi đường chính hỏng
-
-Retry giải quyết lỗi tạm thời trên cùng một đường. Fallback giải quyết trường hợp đường đó không dùng được trong một lúc.
-
-### Chuỗi fallback cho từng loại việc
-
-Không có một chuỗi fallback chung cho cả hệ thống. Mỗi loại việc có chuỗi riêng, tùy việc đó chịu được chất lượng thấp hơn tới đâu.
-
-**Trả lời khách (LLM):**
-
-1. Model chính của nhà cung cấp A.
-2. Model tương đương của nhà cung cấp B (khác hạ tầng, nên ít khi lỗi cùng lúc).
-3. Model nhỏ hơn, rẻ hơn - câu trả lời ngắn và đơn giản hơn nhưng vẫn đúng.
-4. Câu trả lời soạn sẵn: "Hệ thống đang bận, yêu cầu của bạn đã được ghi nhận, nhân viên sẽ phản hồi trong X phút" và tạo ticket cho người xử lý.
-
-**Phân loại ticket (model tự host):**
-
-1. Model phân loại trên GPU.
-2. Bản sao model chạy trên CPU - chậm hơn nhiều nhưng không phụ thuộc GPU.
-3. Luật đơn giản theo từ khóa ("hoàn tiền", "chưa nhận hàng"...).
-4. Gắn nhãn "chưa phân loại", đẩy vào hàng đợi xử lý lại sau.
-
-Bước cuối của mỗi chuỗi luôn là một thứ **không thể lỗi**: câu trả lời tĩnh, hoặc ghi lại để xử lý sau. Nếu bước cuối cũng là một lần gọi mạng thì chuỗi fallback vẫn có thể sập toàn bộ.
-
-### Những bẫy khi fallback sang model khác
-
-Fallback giữa các model nghe đơn giản, nhưng có vài chỗ hay bị bỏ qua:
-
-- **Prompt không chuyển 1-1 được.** Prompt được tinh chỉnh cho model A có thể cho kết quả kém hơn trên model B. Mỗi model trong chuỗi cần prompt riêng, và phải được kiểm thử với bộ eval, không chỉ chạy thử vài câu.
-- **Định dạng output khác nhau.** Cách khai báo tool, cách trả JSON giữa các nhà cung cấp khác nhau. Lớp gọi model nên trả về một kiểu dữ liệu chung, chuyển đổi bên trong adapter của từng nhà cung cấp.
-- **Context window khác nhau.** Model dự phòng nhỏ hơn có thể không chứa nổi prompt dài. Cần bước cắt bớt input trước khi gửi.
-- **Dữ liệu đi qua nhà cung cấp khác.** Nếu có ràng buộc dữ liệu khách hàng chỉ được gửi tới một nhà cung cấp, fallback sang nhà cung cấp B có thể vi phạm. Chuyện này phải được quyết định trước, không phải phát hiện lúc sự cố.
-
-### Ghi lại là đã fallback
-
-Mỗi response nên mang theo thông tin nó đến từ đâu: model nào, bước thứ mấy trong chuỗi. Hai lý do:
-
-- Theo dõi tỷ lệ fallback. Nếu 30% request đang đi qua model dự phòng mà không ai biết, chất lượng đang giảm âm thầm.
-- Với câu trả lời từ model nhỏ hơn, có thể quyết định không cache, hoặc đánh dấu để kiểm tra lại.
-
-Phần chọn model theo độ khó của câu hỏi (routing) và fallback khi model lỗi có liên quan chặt với nhau, mình đã viết riêng trong bài [model routing và fallback cho AI agent](/blog/model-routing-fallback-ai-agent/).
-
-## Circuit breaker: ngừng gọi vào chỗ đang hỏng
-
-### Vấn đề mà retry và fallback chưa giải quyết
-
-Giả sử nhà cung cấp A sập hoàn toàn trong 10 phút. Có retry và fallback, mỗi request vẫn sẽ:
-
-1. Gọi A, chờ timeout (vài giây).
-2. Retry A thêm 2 lần, mỗi lần lại chờ.
-3. Cuối cùng mới fallback sang B.
-
-Mỗi request mất thêm cả chục giây chỉ để xác nhận lại một điều đã biết: A đang chết. Circuit breaker nhớ điều đó giúp mình.
-
-### Ba trạng thái
-
-- **Đóng (closed):** bình thường, request đi qua. Breaker đếm lỗi trong một cửa sổ thời gian gần nhất.
-- **Mở (open):** tỷ lệ lỗi vượt ngưỡng, breaker mở. Mọi request bị từ chối ngay, không gọi model, đi thẳng sang fallback. Mất vài micro giây thay vì cả chục giây.
-- **Nửa mở (half-open):** sau một khoảng chờ, breaker cho vài request "thăm dò" đi qua. Thành công thì đóng lại, lỗi thì mở tiếp.
-
-```
-          lỗi vượt ngưỡng
- ĐÓNG ─────────────────────▶ MỞ
-   ▲                          │
-   │ thăm dò ok               │ hết thời gian chờ
-   │                          ▼
-   └──────────────────── NỬA MỞ
-          thăm dò lỗi ──▶ quay lại MỞ
-```
-
-Trong Go có sẵn thư viện như `sony/gobreaker`, không cần tự viết. Phần cần suy nghĩ là cấu hình.
-
-### Breaker cho từng cái gì
-
-Breaker phải gắn với **đơn vị hỏng cùng nhau**. Với LLM, đó thường là cặp (nhà cung cấp, model), có khi tách theo cả region:
-
-- Một breaker chung cho cả nhà cung cấp A thì khi một model của A lỗi, các model khác của A cũng bị chặn oan.
-- Một breaker cho mỗi request thì chẳng nhớ được gì.
-
-Với model tự host, breaker gắn theo **từng deployment** (nhóm GPU chạy model đó). Nếu có nhiều bản sao sau load balancer thì cân nhắc breaker theo từng bản sao, để một máy GPU lỗi không kéo cả cụm bị chặn.
-
-### Đếm cái gì là lỗi
-
-Đây là chỗ khác biệt nhất so với API thường:
-
-- **Lỗi của người gọi không tính.** `400` vì prompt sai, vượt context length là lỗi ở phía mình. Đếm chúng vào breaker thì một bug ở client có thể chặn mất model đang khỏe.
-- **Chậm cũng là lỗi.** Model trả lời được nhưng mất gấp 5 lần bình thường thì về phía user vẫn là hỏng. Nên đếm cả các lần gọi vượt ngưỡng latency.
-- **`429` nên tách riêng.** Rate limit nghĩa là model vẫn khỏe, chỉ là mình đang gọi quá nhiều. Cách xử lý hợp lý hơn là giảm tốc độ gửi (hàng đợi, giới hạn đồng thời) thay vì mở breaker hoàn toàn.
-- **Output hỏng có thể tính.** Nếu đột nhiên tỷ lệ JSON hỏng tăng vọt (nhà cung cấp đổi phiên bản model chẳng hạn), đó cũng là một kiểu sự cố. Đếm riêng chỉ số này và cảnh báo, có thể cho nó góp phần mở breaker.
-
-### Ngưỡng và cửa sổ
-
-Không có con số chuẩn, nhưng một cấu hình khởi đầu hợp lý (con số minh họa, cần chỉnh theo traffic thật):
-
-- Cửa sổ đếm: 30–60 giây gần nhất.
-- Chỉ xét khi có đủ số request tối thiểu trong cửa sổ (ví dụ 20), để 2 lỗi trên 3 request lúc vắng không làm breaker mở.
-- Mở khi tỷ lệ lỗi vượt 50%.
-- Thời gian mở trước khi thăm dò: 15–30 giây với API nhà cung cấp. Với model tự host đang load lại, có thể cần lâu hơn.
-- Nửa mở: cho 1–3 request thăm dò.
-
-Hai lỗi cấu hình hay gặp: ngưỡng quá nhạy khiến breaker bật tắt liên tục, và thời gian mở quá ngắn khiến model đang hồi bị đập lại ngay.
-
-## Riêng cho model tự host: tự bảo vệ phía server
-
-Với model của nhà cung cấp, họ tự lo bảo vệ server. Với model tự host, mình là nhà cung cấp, nên cần thêm các lớp ở phía server - không chỉ ở phía client gọi:
-
-- **Giới hạn hàng đợi (load shedding).** Hàng đợi trên GPU đầy thì từ chối ngay request mới bằng `503` kèm `Retry-After`, thay vì nhận vào rồi để chờ đến timeout. Request bị từ chối nhanh còn kịp fallback; request chờ 30 giây rồi timeout thì không.
-- **Health check thật.** Endpoint health check nên chạy thử một lần suy luận nhỏ, không chỉ trả `200 OK`. Server sống mà model chưa load xong hoặc GPU lỗi thì vẫn là không phục vụ được.
-- **Cold start.** Khi scale thêm máy GPU, model mất thời gian load. Chưa load xong thì không nhận traffic. Nếu không, các request đầu tiên vào máy mới đều timeout, và breaker phía client mở oan.
-- **Batch và timeout phía server.** Nếu server gom request thành batch để tận dụng GPU, request nằm trong batch quá lâu nên bị huỷ phía server, khớp với timeout phía client. Client đã bỏ đi rồi mà GPU vẫn tính tiếp là lãng phí.
-
-Phần scale worker khi traffic tăng đột biến có nhiều điểm tương tự, mình viết trong bài [scale API và worker khi traffic tăng đột biến](/blog/scale-api-worker-go-traffic-tang-dot-bien/).
-
-## Ghép lại: một lần gọi đi qua những gì
-
-Quay lại buổi tối khuyến mãi ở đầu bài, với đủ các lớp:
-
-1. Request trả lời khách vào, deadline tổng 20 giây.
-2. Breaker của nhà cung cấp A đang mở (đã có nhiều `503` trong phút vừa qua) → bỏ qua A ngay, không tốn thời gian.
-3. Sang nhà cung cấp B. Lần gọi đầu nhận `429` với `Retry-After: 2s`. Retry budget còn, deadline còn đủ → chờ 2 giây, gọi lại, thành công.
-4. Response được đánh dấu "từ nhà cung cấp B, bước 2", tỷ lệ fallback trên dashboard tăng, cảnh báo gửi tới người trực.
-5. Song song, ticket cần phân loại. GPU đang quá tải nên server model từ chối ngay bằng `503` → client không retry vì server báo hàng đợi đầy và retry budget gần hết → fallback sang luật từ khóa, gắn nhãn "hoàn tiền", đánh dấu cần phân loại lại khi GPU rảnh.
-
-User nhận câu trả lời sau khoảng 4 giây thay vì spinner quay mãi. Không ai phải can thiệp tay. Khi nhà cung cấp A hồi, breaker thăm dò thành công và tự đóng lại.
-
-## Đo cái gì để biết cơ chế đang chạy đúng
-
-Cơ chế tự phục hồi tốt đến mức nào thì cũng có thể đang che giấu sự cố. Cần theo dõi ít nhất:
-
-- **Tỷ lệ retry** theo từng model, và retry budget còn bao nhiêu.
-- **Trạng thái breaker** của từng model theo thời gian - mở lúc nào, bao lâu.
-- **Tỷ lệ request đi qua từng bước fallback.** Bước cuối (câu trả lời soạn sẵn) tăng là dấu hiệu user đang nhận trải nghiệm kém.
-- **Latency p95/p99 tính cả retry và fallback**, không chỉ latency của từng lần gọi model.
-- **Chi phí token tăng thêm vì retry.**
-
-Phần tracing từng lần gọi model trong luồng agent mình đã viết trong bài [eval và tracing cho AI agent](/blog/eval-va-tracing-ai-agent/).
-
-Ba cơ chế này không thay thế nhau. Thiếu retry thì lỗi lẻ tẻ cũng thành lỗi với user. Thiếu fallback thì retry hết lượt là hết đường. Thiếu circuit breaker thì mỗi request đều trả giá cho việc phát hiện lại một sự cố đã rõ.
+Ba cơ chế này không thay thế nhau mà bù cho nhau. Thiếu thử lại thì một lỗi thoáng qua cũng thành lỗi với khách. Thiếu đường vòng thì thử lại hết lượt là hết cách. Thiếu cầu dao thì khách nào cũng phải trả giá bằng thời gian chờ cho một sự cố đã rõ.
