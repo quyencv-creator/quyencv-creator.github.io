@@ -37,6 +37,50 @@ Giống gọi điện cho ai đó mà máy bận: gọi lại là hợp lý. Nh�
 
 **Và phải có giới hạn.** Thử lại 2–3 lần là đủ. Quan trọng hơn: tổng thời gian khách phải chờ có trần, ví dụ 20 giây. Hết giờ thì dừng thử lại, chuyển sang phương án khác - không để khách nhìn vòng xoay 2 phút.
 
+Viết thành code Go, toàn bộ ý trên gói trong một hàm ngắn:
+
+```go
+func callWithRetry(ctx context.Context, ask func(context.Context) (string, error)) (string, error) {
+    wait := 500 * time.Millisecond // lần đầu chờ nửa giây
+
+    for attempt := 1; attempt <= 3; attempt++ {
+        answer, err := ask(ctx)
+        if err == nil {
+            return answer, nil // thành công, xong
+        }
+        if !shouldRetry(err) {
+            return "", err // lỗi kiểu "nhầm số": thử lại vô ích
+        }
+
+        // Chờ một khoảng ngẫu nhiên, tối đa bằng `wait`, để không trùng giờ với người khác.
+        sleep := time.Duration(rand.Int63n(int64(wait)))
+        select {
+        case <-time.After(sleep):
+        case <-ctx.Done(): // hết tổng thời gian cho phép: dừng luôn
+            return "", ctx.Err()
+        }
+        wait *= 2 // lần sau chờ lâu gấp đôi
+    }
+    return "", errors.New("đã thử 3 lần vẫn lỗi")
+}
+```
+
+Còn hàm `shouldRetry` chỉ là bảng phân loại "máy bận" hay "nhầm số":
+
+```go
+func shouldRetry(err error) bool {
+    switch statusCode(err) {
+    case 429, 500, 502, 503, 504: // quá tải, lỗi tạm thời -> thử lại
+        return true
+    case 400, 401, 403: // gửi sai, sai mật khẩu -> thử lại vô ích
+        return false
+    }
+    return errors.Is(err, context.DeadlineExceeded) // chờ lâu quá -> thử lại
+}
+```
+
+Trần thời gian 20 giây đặt ở ngoài cùng, một lần duy nhất, bằng `context.WithTimeout(ctx, 20*time.Second)`. Mọi lần thử bên trong đều chung cái trần này.
+
 ## 2. Fallback - có đường vòng khi đường chính tắc
 
 Thử lại chỉ có ích khi lỗi thoáng qua. Nếu nhà cung cấp chính chết hẳn 15 phút, thử lại bao nhiêu cũng vô ích. Lúc đó cần đường khác.
@@ -56,6 +100,39 @@ Với việc tự động phân loại yêu cầu (hoàn tiền, giao hàng, l�
 2. Bản sao model trên máy chủ thường - chậm hơn nhưng vẫn chạy.
 3. Phân loại bằng từ khoá đơn giản: thấy chữ "hoàn tiền" thì xếp vào nhóm hoàn tiền.
 4. Để nhãn "chưa phân loại", xử lý lại khi hệ thống khoẻ.
+
+Trong code, chuỗi đường vòng chỉ là một danh sách, thử lần lượt từ trên xuống:
+
+```go
+type Route struct {
+    Name string
+    Ask  func(context.Context, string) (string, error)
+}
+
+func answer(ctx context.Context, question string, routes []Route) (string, string) {
+    for _, r := range routes {
+        reply, err := callWithRetry(ctx, func(ctx context.Context) (string, error) {
+            return r.Ask(ctx, question)
+        })
+        if err == nil {
+            return reply, r.Name // trả kèm tên đường đã dùng, để biết có phải đi vòng không
+        }
+        log.Printf("đường %s lỗi: %v, thử đường tiếp theo", r.Name, err)
+    }
+    // Bước cuối: không gọi mạng, nên không thể hỏng.
+    return "Hệ thống đang bận, nhân viên sẽ phản hồi bạn trong ít phút.", "cau-soan-san"
+}
+```
+
+Lúc khởi tạo, chỉ cần xếp thứ tự:
+
+```go
+routes := []Route{
+    {"model-chinh", providerA.Ask},
+    {"model-nha-cung-cap-khac", providerB.Ask},
+    {"model-nho", smallModel.Ask},
+}
+```
 
 Nguyên tắc quan trọng nhất: **bước cuối cùng phải là thứ không thể hỏng**. Một câu soạn sẵn, hoặc ghi lại để làm sau. Nếu bước cuối vẫn phải gọi qua mạng, nó vẫn có thể lỗi, và khách vẫn trắng tay.
 
@@ -83,6 +160,38 @@ Circuit breaker hoạt động giống **cầu dao điện trong nhà**:
 - **Thử bật lại (nửa mở):** sau một lúc, cho vài yêu cầu đi qua để thăm dò. Ổn thì đóng cầu dao lại, vẫn lỗi thì ngắt tiếp.
 
 Lợi ích kép: khách không phải chờ vô ích, còn model đang hỏng được yên để hồi lại thay vì bị dội thêm yêu cầu.
+
+Không cần tự viết cầu dao. Trong Go có sẵn thư viện `sony/gobreaker`, việc của mình chỉ là nói cho nó biết "khi nào thì ngắt":
+
+```go
+breaker := gobreaker.NewCircuitBreaker(gobreaker.Settings{
+    Name:    "model-chinh",
+    Timeout: 30 * time.Second, // ngắt rồi thì 30 giây sau mới thử bật lại
+    ReadyToTrip: func(c gobreaker.Counts) bool {
+        // Ngắt khi: có ít nhất 20 yêu cầu, và hơn một nửa trong số đó lỗi.
+        return c.Requests >= 20 && c.TotalFailures*2 > c.Requests
+    },
+})
+```
+
+Rồi bọc lời gọi model vào trong cầu dao:
+
+```go
+func askWithBreaker(ctx context.Context, q string) (string, error) {
+    result, err := breaker.Execute(func() (any, error) {
+        return providerA.Ask(ctx, q)
+    })
+    if err != nil {
+        // Nếu cầu dao đang ngắt, err trả về NGAY, không tốn một giây chờ nào.
+        return "", err
+    }
+    return result.(string), nil
+}
+```
+
+Hàm `askWithBreaker` này chính là thứ đặt vào danh sách đường vòng ở trên, thay cho `providerA.Ask`. Thế là ba cơ chế lồng vào nhau: cầu dao bọc lời gọi model, thử lại bọc cầu dao, và danh sách đường vòng bọc tất cả.
+
+Các con số 20 yêu cầu, 50% lỗi, 30 giây chỉ là điểm khởi đầu để minh hoạ. Con số đúng phụ thuộc lượng khách thật của từng hệ thống.
 
 Vài điều cần cân nhắc khi cài cầu dao:
 
